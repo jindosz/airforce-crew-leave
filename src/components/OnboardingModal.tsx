@@ -89,7 +89,8 @@ export function OnboardingModal({ onRequestImport }: Props) {
   };
 
   const inputClass =
-    'w-full min-w-0 min-h-11 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-base text-slate-900 dark:text-slate-100 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20';
+    'block w-full max-w-full min-w-0 min-h-11 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-base text-slate-900 dark:text-slate-100 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20';
+  const dateInputClass = `${inputClass} appearance-none`;
 
   return (
     <div
@@ -192,7 +193,7 @@ export function OnboardingModal({ onRequestImport }: Props) {
                   type="date"
                   value={enlistmentDate}
                   onChange={(e) => handleManualEnlistment(e.target.value)}
-                  className={inputClass}
+                  className={dateInputClass}
                 />
               </div>
               <div className="min-w-0">
@@ -204,13 +205,13 @@ export function OnboardingModal({ onRequestImport }: Props) {
                   type="date"
                   value={graduationDate}
                   onChange={(e) => setGraduationDate(e.target.value)}
-                  className={inputClass}
+                  className={dateInputClass}
                 />
               </div>
             </div>
           )}
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3.5">
+          <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3.5">
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <label htmlFor="onb-crew" className="text-sm font-semibold text-slate-800 dark:text-slate-200">
                 첫 크루 위로 시작 월
@@ -232,7 +233,7 @@ export function OnboardingModal({ onRequestImport }: Props) {
                   type="month"
                   value={crewStartMonth}
                   onChange={(e) => setCrewStartMonth(e.target.value)}
-                  className={inputClass}
+                  className={dateInputClass}
                 />
                 <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400">
                   예: 2026-06 선택 시 6월 크루위로(7/1 출영 ~ 8/31)부터 매달 1일씩 자동 추가됩니다.
@@ -241,7 +242,7 @@ export function OnboardingModal({ onRequestImport }: Props) {
             )}
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3.5">
+          <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3.5">
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <label htmlFor="onb-visit" className="text-sm font-semibold text-slate-800 dark:text-slate-200">
                 첫 면회외출 시작 월
@@ -263,7 +264,7 @@ export function OnboardingModal({ onRequestImport }: Props) {
                   type="month"
                   value={visitOutingStartMonth}
                   onChange={(e) => setVisitOutingStartMonth(e.target.value)}
-                  className={inputClass}
+                  className={dateInputClass}
                 />
                 <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400">
                   3개월마다 1일씩 자동 생성되며 주말·공휴일에만 사용할 수 있습니다.

@@ -128,7 +128,8 @@ export function SettingsPanel({ onOpenImport }: Props) {
   ];
 
   const inputClass =
-    'w-full min-w-0 min-h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20';
+    'block w-full max-w-full min-w-0 min-h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20';
+  const dateInputClass = `${inputClass} appearance-none`;
 
   return (
     <section className="space-y-4">
@@ -160,12 +161,12 @@ export function SettingsPanel({ onOpenImport }: Props) {
       </div>
 
       {/* Profile, crew month & visit outing month */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+      <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
         <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-100">
           기본 정보 · 크루 위로 · 면회외출
         </h3>
 
-        <div className="grid grid-cols-1 @md:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
           <div className="min-w-0">
             <label htmlFor="set-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               이름
@@ -198,7 +199,7 @@ export function SettingsPanel({ onOpenImport }: Props) {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 @md:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
           <div className="min-w-0">
             <label htmlFor="set-enlist" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               입대일
@@ -209,7 +210,7 @@ export function SettingsPanel({ onOpenImport }: Props) {
               required
               value={enlistmentDate}
               onChange={(e) => setEnlistmentDate(e.target.value)}
-              className={inputClass}
+              className={dateInputClass}
             />
           </div>
           <div className="min-w-0">
@@ -222,7 +223,7 @@ export function SettingsPanel({ onOpenImport }: Props) {
               required
               value={graduationDate}
               onChange={(e) => setGraduationDate(e.target.value)}
-              className={inputClass}
+              className={dateInputClass}
             />
           </div>
         </div>
@@ -236,7 +237,7 @@ export function SettingsPanel({ onOpenImport }: Props) {
             type="month"
             value={crewStartMonth}
             onChange={(e) => setCrewStartMonth(e.target.value)}
-            className={inputClass}
+            className={dateInputClass}
           />
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             예: 2026-06 입력 시 6월 크루위로(7/1 출영 ~ 8/31)부터 전역 전월까지 매달 1일씩 자동 생성
@@ -252,7 +253,7 @@ export function SettingsPanel({ onOpenImport }: Props) {
             type="month"
             value={visitOutingStartMonth}
             onChange={(e) => setVisitOutingStartMonth(e.target.value)}
-            className={inputClass}
+            className={dateInputClass}
           />
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             예: 2026-06 입력 시 3개월마다 1일씩(6~8월, 9~11월...) 생성되며 주말·공휴일 전용입니다. 시작 월 변경 시 기존 연결이 끊겨 경고 탭에 표시됩니다.

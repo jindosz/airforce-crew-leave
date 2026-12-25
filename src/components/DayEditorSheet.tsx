@@ -157,7 +157,7 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
       {/* Category quick grid */}
       <div>
         <span className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-300">종류 선택</span>
-        <div className="grid grid-cols-3 @md:grid-cols-4 gap-1.5">
+        <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-3 gap-1.5">
           {PREDY_CATEGORIES.map((cat: LeaveCategory) => {
             const meta = CATEGORY_META[cat];
             const isActive = entry?.category === cat && !(cat === 'outing' && isCurrentVisitOuting);
@@ -349,7 +349,7 @@ export function TripRecommendModal({ open, onClose }: TripModalProps) {
                 setStartDate(v);
                 if (v && v > endDate) setEndDate(v);
               }}
-              className="w-full min-h-11 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100"
+              className="block w-full max-w-full min-w-0 min-h-11 appearance-none rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100"
             />
           </div>
           <div className="min-w-0">
@@ -362,7 +362,7 @@ export function TripRecommendModal({ open, onClose }: TripModalProps) {
               value={endDate}
               min={startDate}
               onChange={(e) => setEndDate(e.target.value)}
-              className="w-full min-h-11 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100"
+              className="block w-full max-w-full min-w-0 min-h-11 appearance-none rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100"
             />
           </div>
         </div>

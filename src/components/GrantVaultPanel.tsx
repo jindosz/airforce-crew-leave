@@ -104,7 +104,8 @@ export function GrantVaultPanel({ onJumpToDate }: Props) {
   ];
 
   const inputClass =
-    'w-full min-w-0 min-h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100 disabled:bg-slate-100 dark:disabled:bg-slate-800/50 disabled:text-slate-400 dark:disabled:text-slate-500';
+    'block w-full max-w-full min-w-0 min-h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100 disabled:bg-slate-100 dark:disabled:bg-slate-800/50 disabled:text-slate-400 dark:disabled:text-slate-500';
+  const dateInputClass = `${inputClass} appearance-none`;
 
   const renderCard = (s: GrantSummary, extra?: React.ReactNode) => {
     const g = s.grant;
@@ -217,7 +218,7 @@ export function GrantVaultPanel({ onJumpToDate }: Props) {
         <div className="space-y-3">
           <form
             onSubmit={handleAddMileage}
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 space-y-2.5"
+            className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 space-y-2.5"
           >
             <div className="flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-slate-100">
               <Award className="h-4 w-4 shrink-0 text-rose-500 dark:text-rose-400" aria-hidden="true" />
@@ -226,7 +227,7 @@ export function GrantVaultPanel({ onJumpToDate }: Props) {
             <p className="text-xs text-slate-600 dark:text-slate-400">
               변환일자를 입력하면 해당 계급의 몇 번째 마일리지인지 자동 계산됩니다. 6호봉 변환분은 다음 계급 첫 휴가까지 유효합니다.
             </p>
-            <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
               <div className="min-w-0">
                 <label htmlFor="mil-date" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   변환일자
@@ -237,7 +238,7 @@ export function GrantVaultPanel({ onJumpToDate }: Props) {
                   value={milDate}
                   onChange={(e) => setMilDate(e.target.value)}
                   required
-                  className={inputClass}
+                  className={dateInputClass}
                 />
               </div>
               <div className="min-w-0">
@@ -292,13 +293,13 @@ export function GrantVaultPanel({ onJumpToDate }: Props) {
         <div className="space-y-3">
           <form
             onSubmit={handleAddCustom}
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 space-y-2.5"
+            className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 space-y-2.5"
           >
             <div className="flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-slate-100">
               <CalendarClock className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden="true" />
               새로 받은 기타 휴가 추가 (기한 설정 가능)
             </div>
-            <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
               <div className="min-w-0">
                 <label htmlFor="cg-title" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   휴가명
@@ -348,7 +349,7 @@ export function GrantVaultPanel({ onJumpToDate }: Props) {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
               <div className="min-w-0">
                 <label htmlFor="cg-start" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   사용 시작일 (선택)
@@ -358,7 +359,7 @@ export function GrantVaultPanel({ onJumpToDate }: Props) {
                   type="date"
                   value={customStart}
                   onChange={(e) => setCustomStart(e.target.value)}
-                  className={inputClass}
+                  className={dateInputClass}
                 />
               </div>
               <div className="min-w-0">
@@ -381,7 +382,7 @@ export function GrantVaultPanel({ onJumpToDate }: Props) {
                   disabled={noExpiry}
                   value={customExpiry}
                   onChange={(e) => setCustomExpiry(e.target.value)}
-                  className={inputClass}
+                  className={dateInputClass}
                 />
               </div>
             </div>

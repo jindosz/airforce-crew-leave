@@ -85,7 +85,7 @@ export default function App() {
   const alertBadgeCount = validation.counts.error + validation.counts.warning;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="min-h-screen overflow-x-clip bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <TopSummaryBar onOpenWarnings={handleOpenWarnings} />
       <PwaPromptBanner />
 
@@ -175,7 +175,7 @@ export default function App() {
               })}
             </div>
 
-            <div className="@container max-h-[calc(100vh-188px)] overflow-y-auto pr-0.5">
+            <div className="w-full min-w-0">
               {sideTab === 'edit' && (
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
                   <DayEditorContent />
@@ -191,7 +191,7 @@ export default function App() {
         </div>
 
         {/* Tablet Portrait / Galaxy / iPhone (< 1024px) */}
-        <div className="@container lg:hidden">
+        <div className="lg:hidden">
           {mobileTab === 'calendar' && (
             <MonthCalendar
               onOpenTripModal={() => setTripModalOpen(true)}
@@ -264,7 +264,7 @@ export default function App() {
           onClick={() => setMobileEditorOpen(false)}
         >
           <div
-            className="@container w-full max-h-[82vh] overflow-y-auto rounded-t-2xl bg-white dark:bg-slate-900 p-4 border-t border-slate-200 dark:border-slate-800 safe-bottom"
+            className="w-full max-h-[82vh] overflow-y-auto rounded-t-2xl bg-white dark:bg-slate-900 p-4 border-t border-slate-200 dark:border-slate-800 safe-bottom"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"

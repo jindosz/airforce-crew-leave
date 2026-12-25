@@ -245,7 +245,7 @@ export function FullScheduleView({ onOpenImport, onJumpToMonth }: Props) {
         </div>
       </div>
 
-      {/* Preview Modal (portaled to document.body so @container never traps fixed positioning) */}
+      {/* Preview Modal (portaled to document.body to avoid ancestor containing-block issues) */}
       {previewUrl &&
         createPortal(
           <div

@@ -143,7 +143,7 @@ export function TopSummaryBar({ onOpenWarnings }: Props) {
                 setReferenceDateSimulation(v && v !== todayKST ? v : null);
               }}
               aria-label="경고 계산 기준일 시뮬레이션"
-              className={`min-h-8 rounded-lg border px-2 text-xs font-medium ${
+              className={`inline-flex items-center w-auto max-w-full min-h-8 appearance-none rounded-lg border px-2.5 text-xs font-medium ${
                 isSimulatingRefDate
                   ? 'border-amber-400 dark:border-amber-600 bg-amber-50 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200'
                   : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
