@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Check, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { findOccupiedDatesInRange, recommendAllocationsForRange } from '../domain/allocate';
-import { addDays, formatShortDate } from '../domain/date';
+import { addDays, diffDays, formatShortDate } from '../domain/date';
 import { getKoreanHolidayName, isWeekendOrHoliday } from '../domain/holidays';
 import { getRankInfo } from '../domain/service';
 import type {
@@ -124,6 +124,76 @@ function isGrantEligibleForDate(
   return startOk && endOk;
 }
 
+function filterGrantsForCategory(cat: EditorCategory, summaries: GrantSummary[]): GrantSummary[] {
+  if (cat === 'consolation') {
+    return summaries.filter(
+      (s) =>
+        s.grant.kind === 'crew' ||
+        (s.grant.kind === 'custom' && s.grant.category === 'consolation'),
+    );
+  }
+  if (cat === 'reward') {
+    return summaries.filter(
+      (s) =>
+        s.grant.kind === 'mileage' ||
+        (s.grant.kind === 'custom' && s.grant.category === 'reward'),
+    );
+  }
+  if (cat === 'performance') {
+    return summaries.filter((s) => s.grant.kind === 'performance' && !s.grant.unusableShortWindow);
+  }
+  if (cat === 'visit_outing') {
+    return summaries.filter((s) => s.grant.kind === 'visit_outing' && !s.grant.unusableShortWindow);
+  }
+  if (cat === 'petition' || cat === 'official' || cat === 'job') {
+    return summaries.filter((s) => s.grant.kind === 'custom' && s.grant.category === cat);
+  }
+  return [];
+}
+
+function sortGrantSummaries(
+  list: GrantSummary[],
+  selectedDate: ISODate,
+  entryGrantId: string | undefined,
+  enclosingBlock: LeaveBlock | undefined,
+  absenceBlocks: LeaveBlock[],
+  schedule: ServiceSchedule,
+): GrantSummary[] {
+  return [...list].sort((a, b) => {
+    const aLinked = entryGrantId === a.grant.id ? 1 : 0;
+    const bLinked = entryGrantId === b.grant.id ? 1 : 0;
+    if (aLinked !== bLinked) return bLinked - aLinked;
+
+    const aElig = isGrantEligibleForDate(
+      a,
+      selectedDate,
+      enclosingBlock,
+      absenceBlocks,
+      schedule,
+      aLinked === 1,
+    )
+      ? 1
+      : 0;
+    const bElig = isGrantEligibleForDate(
+      b,
+      selectedDate,
+      enclosingBlock,
+      absenceBlocks,
+      schedule,
+      bLinked === 1,
+    )
+      ? 1
+      : 0;
+    if (aElig !== bElig) return bElig - aElig;
+
+    const aHas = a.remainingDays > 0 ? 1 : 0;
+    const bHas = b.remainingDays > 0 ? 1 : 0;
+    if (aHas !== bHas) return bHas - aHas;
+
+    return (a.grant.expiresOn ?? '9999-12-31').localeCompare(b.grant.expiresOn ?? '9999-12-31');
+  });
+}
+
 interface DayEditorProps {
   onClose?: () => void;
   compact?: boolean;
@@ -136,6 +206,7 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
     selectedDate,
     setDayEntry,
     removeDayEntry,
+    removeDayEntries,
     paintPerformanceTriple,
     addMileage,
     addCustomGrant,
@@ -192,41 +263,14 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
   // Build filtered & smart-sorted grant list
   const { displayGrants, sectionTitle, canQuickAdd } = useMemo(() => {
     const sortList = (list: GrantSummary[]) =>
-      [...list].sort((a, b) => {
-        const aLinked = entry?.grantId === a.grant.id ? 1 : 0;
-        const bLinked = entry?.grantId === b.grant.id ? 1 : 0;
-        if (aLinked !== bLinked) return bLinked - aLinked;
-
-        const aElig = isGrantEligibleForDate(
-          a,
-          selectedDate,
-          enclosingBlock,
-          validation.absenceBlocks,
-          validation.schedule,
-          aLinked === 1,
-        )
-          ? 1
-          : 0;
-        const bElig = isGrantEligibleForDate(
-          b,
-          selectedDate,
-          enclosingBlock,
-          validation.absenceBlocks,
-          validation.schedule,
-          bLinked === 1,
-        )
-          ? 1
-          : 0;
-        if (aElig !== bElig) return bElig - aElig;
-
-        const aHas = a.remainingDays > 0 ? 1 : 0;
-        const bHas = b.remainingDays > 0 ? 1 : 0;
-        if (aHas !== bHas) return bHas - aHas;
-
-        return (a.grant.expiresOn ?? '9999-12-31').localeCompare(
-          b.grant.expiresOn ?? '9999-12-31',
-        );
-      });
+      sortGrantSummaries(
+        list,
+        selectedDate,
+        entry?.grantId,
+        enclosingBlock,
+        validation.absenceBlocks,
+        validation.schedule,
+      );
 
     if (showAllGrants) {
       const allLinkable = validation.summaries.filter(
@@ -261,36 +305,7 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
       };
     }
 
-    let filtered: GrantSummary[] = [];
-    if (focusedCategory === 'consolation') {
-      filtered = validation.summaries.filter(
-        (s) =>
-          s.grant.kind === 'crew' ||
-          (s.grant.kind === 'custom' && s.grant.category === 'consolation'),
-      );
-    } else if (focusedCategory === 'reward') {
-      filtered = validation.summaries.filter(
-        (s) =>
-          s.grant.kind === 'mileage' ||
-          (s.grant.kind === 'custom' && s.grant.category === 'reward'),
-      );
-    } else if (focusedCategory === 'performance') {
-      filtered = validation.summaries.filter(
-        (s) => s.grant.kind === 'performance' && !s.grant.unusableShortWindow,
-      );
-    } else if (focusedCategory === 'visit_outing') {
-      filtered = validation.summaries.filter(
-        (s) => s.grant.kind === 'visit_outing' && !s.grant.unusableShortWindow,
-      );
-    } else if (
-      focusedCategory === 'petition' ||
-      focusedCategory === 'official' ||
-      focusedCategory === 'job'
-    ) {
-      filtered = validation.summaries.filter(
-        (s) => s.grant.kind === 'custom' && s.grant.category === focusedCategory,
-      );
-    }
+    const filtered = filterGrantsForCategory(focusedCategory, validation.summaries);
 
     return {
       displayGrants: sortList(filtered),
@@ -316,7 +331,29 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
     return undefined;
   }, [focusedCategory, validation.summaryMap]);
 
+  const pickBestEligibleGrant = (cat: EditorCategory): GrantSummary | undefined => {
+    const eligible = filterGrantsForCategory(cat, validation.summaries).filter((s) =>
+      isGrantEligibleForDate(
+        s,
+        selectedDate,
+        enclosingBlock,
+        validation.absenceBlocks,
+        validation.schedule,
+        false,
+      ),
+    );
+    return sortGrantSummaries(
+      eligible,
+      selectedDate,
+      undefined,
+      enclosingBlock,
+      validation.absenceBlocks,
+      validation.schedule,
+    )[0];
+  };
+
   const handleCategoryClick = (cat: EditorCategory) => {
+    const wasAlreadyFocused = focusedCategory === cat && !showAllGrants;
     setShowAllGrants(false);
     setShowQuickAdd(false);
     if (cat !== focusedCategory) {
@@ -329,25 +366,115 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
 
     setFocusedCategory(cat);
 
-    if (cat === 'outing' && isHolidayOrWeekend) {
-      showToast('일반 외출은 평일에만 사용할 수 있습니다.');
+    if (cat === 'outing') {
+      if (isHolidayOrWeekend) {
+        showToast('일반 외출은 평일에만 사용할 수 있습니다.');
+        return;
+      }
+      if (entry?.category === 'outing' && !isCurrentVisitOuting) {
+        if (wasAlreadyFocused) {
+          showToast('이미 외출(평일)이 적용되어 있습니다. 지우려면 아래 삭제 버튼을 누르세요.');
+        }
+        return;
+      }
+      setDayEntry(selectedDate, 'outing');
+      showToast(`${selectedDate} · 외출(평일)`);
       return;
     }
 
-    if (cat === 'visit_outing' || MULTI_GRANT_CATEGORIES.has(cat)) {
+    if (cat === 'visit_outing') {
+      if (isCurrentVisitOuting) {
+        if (wasAlreadyFocused) {
+          showToast('이미 면회외출이 적용되어 있습니다. 아래 목록에서 변경하거나 삭제할 수 있습니다.');
+        }
+        return;
+      }
+      if (!isHolidayOrWeekend) {
+        showToast('면회외출은 주말·공휴일에만 사용할 수 있습니다.');
+        return;
+      }
+      const best = pickBestEligibleGrant('visit_outing');
+      if (best) {
+        setDayEntry(selectedDate, 'outing', best.grant.id);
+        showToast(`${selectedDate} → ${best.grant.label}`);
+      } else {
+        showToast('이 날짜에 사용 가능한 면회외출이 없습니다.');
+      }
       return;
     }
 
-    // Never silently drop an existing grantId/note when re-clicking the active category
-    const isAlreadySameCategory =
-      entry?.category === cat && !(cat === 'outing' && isCurrentVisitOuting);
-    if (isAlreadySameCategory) {
+    if (cat === 'performance') {
+      if (entry?.category === 'performance') {
+        if (wasAlreadyFocused) {
+          showToast('이미 성과제가 적용되어 있습니다. 아래 목록에서 변경하거나 삭제할 수 있습니다.');
+        }
+        return;
+      }
+      const best = pickBestEligibleGrant('performance');
+      if (!best) {
+        showToast('이 날짜부터 3일 연속 배치할 수 있는 잔여 성과제가 없습니다.');
+        return;
+      }
+      const d1 = addDays(selectedDate, 1);
+      const d2 = addDays(selectedDate, 2);
+      const occupied = [d1, d2].filter((d) => Boolean(state.dayEntries[d]));
+      if (occupied.length > 0) {
+        showToast(
+          `${occupied.map(formatShortDate).join(', ')}에 기존 일정이 있어 자동 배치를 건너뛰었습니다. 아래에서 [3일 배치]를 눌러 적용할 수 있습니다.`,
+        );
+        return;
+      }
+      paintPerformanceTriple(selectedDate, best.grant.id);
       return;
     }
 
+    if (cat === 'consolation' || cat === 'reward') {
+      if (entry?.category === cat && entry.grantId) {
+        if (wasAlreadyFocused) {
+          showToast(
+            `이미 ${CATEGORY_META[cat].label}가 적용되어 있습니다. 아래 목록에서 변경하거나 삭제할 수 있습니다.`,
+          );
+        }
+        return;
+      }
+      const best = pickBestEligibleGrant(cat);
+      if (best) {
+        setDayEntry(selectedDate, cat, best.grant.id, entry?.category === cat ? entry.note : undefined);
+        showToast(`${selectedDate} → ${best.grant.label}`);
+      } else {
+        showToast(
+          `이 날짜에 바로 적용할 ${CATEGORY_META[cat].label}가 없습니다. 아래 목록에서 선택하거나 + 추가해 주세요.`,
+        );
+      }
+      return;
+    }
+
+    if (cat === 'petition' || cat === 'official' || cat === 'job') {
+      if (entry?.category === cat) {
+        if (wasAlreadyFocused) {
+          showToast(`이미 ${CATEGORY_META[cat].label}가 적용되어 있습니다. 지우려면 아래 삭제 버튼을 누르세요.`);
+        }
+        return;
+      }
+      const best = pickBestEligibleGrant(cat);
+      if (best) {
+        setDayEntry(selectedDate, cat, best.grant.id);
+        showToast(`${selectedDate} → ${best.grant.label}`);
+      } else {
+        setDayEntry(selectedDate, cat);
+        showToast(`${selectedDate} · ${CATEGORY_META[cat].label}`);
+      }
+      return;
+    }
+
+    if (entry?.category === cat) {
+      if (wasAlreadyFocused) {
+        showToast(`이미 ${CATEGORY_META[cat].label}가 적용되어 있습니다. 지우려면 아래 삭제 버튼을 누르세요.`);
+      }
+      return;
+    }
     setDayEntry(selectedDate, cat);
-    const label = cat === 'outing' ? '외출(평일)' : CATEGORY_META[cat].label;
-    showToast(`${selectedDate} · ${label}`);
+    showToast(`${selectedDate} · ${CATEGORY_META[cat].label}`);
   };
 
   const handleQuickAddMileage = (e: React.FormEvent) => {
@@ -413,12 +540,12 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
             )}
           </h3>
           {enclosingBlock ? (
-            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+            <p className="mt-0.5 truncate text-xs text-slate-600 dark:text-slate-400">
               연속 출타: {formatShortDate(enclosingBlock.startDate)} ~ {formatShortDate(enclosingBlock.endDate)}{' '}
               ({enclosingBlock.dates.length}일 · 출영일 {formatShortDate(enclosingBlock.startDate)})
             </p>
           ) : (
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">등록된 출타 일정 없음</p>
+            <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">등록된 출타 일정 없음</p>
           )}
         </div>
         {onClose && (
@@ -433,29 +560,51 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
         )}
       </div>
 
-      {/* Warnings on this date */}
-      {dayWarnings.length > 0 && (
-        <div className="space-y-1.5">
-          {dayWarnings.map((w) => (
-            <div
-              key={w.id}
-              className={`flex items-start gap-2 rounded-xl border p-2.5 text-xs ${
-                w.severity === 'error'
-                  ? 'border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 text-red-800 dark:text-red-200'
-                  : w.severity === 'warning'
-                    ? 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200'
-                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
-              }`}
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <div className="min-w-0">
-                <p className="font-bold">{w.title}</p>
-                <p className="mt-0.5 opacity-90">{w.message}</p>
-              </div>
-            </div>
-          ))}
+      {/* Category quick grid (12 buttons: 11 Predy + 면회외출) — pinned directly under header to prevent layout shift */}
+      <div>
+        <span className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-300">
+          종류 선택 (탭하면 바로 적용 · 아래 목록에서 변경)
+        </span>
+        <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-3 gap-1.5">
+          {EDITOR_CATEGORIES.map((cat) => {
+            const isVisit = cat === 'visit_outing';
+            const bgHex = isVisit ? VISIT_OUTING_META.hex : CATEGORY_META[cat].hex;
+            const fgHex = isVisit ? VISIT_OUTING_META.textHex : CATEGORY_META[cat].textHex;
+            const label = isVisit
+              ? VISIT_OUTING_META.label
+              : cat === 'outing'
+                ? '외출(평일)'
+                : CATEGORY_META[cat].label;
+            const isApplied = isVisit
+              ? isCurrentVisitOuting
+              : entry?.category === cat && !(cat === 'outing' && isCurrentVisitOuting);
+            const isFocused = focusedCategory === cat && !showAllGrants;
+            const hasAnyFocus = focusedCategory !== null && !showAllGrants;
+
+            return (
+              <button
+                key={cat}
+                type="button"
+                aria-pressed={isFocused}
+                onClick={() => handleCategoryClick(cat)}
+                className={`inline-flex min-h-10 min-w-0 items-center justify-center gap-1 truncate rounded-xl border px-1.5 text-xs font-bold transition-all active:scale-95 ${
+                  isFocused
+                    ? 'border-slate-900 dark:border-white ring-2 ring-offset-2 ring-slate-900 dark:ring-white dark:ring-offset-slate-900 shadow-sm'
+                    : isApplied
+                      ? 'border-slate-900 dark:border-white ring-1 ring-slate-900/40 dark:ring-white/60'
+                      : hasAnyFocus
+                        ? 'border-slate-200 dark:border-slate-700 opacity-80'
+                        : 'border-slate-200 dark:border-slate-700'
+                }`}
+                style={{ backgroundColor: bgHex, color: fgHex }}
+              >
+                {isApplied && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
+                <span className="truncate">{label}</span>
+              </button>
+            );
+          })}
         </div>
-      )}
+      </div>
 
       {/* Current assignment */}
       {entry && (
@@ -489,6 +638,17 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
             <button
               type="button"
               onClick={() => {
+                if (entry.category === 'performance') {
+                  const perfId = entry.grantId ?? resolved?.effectiveGrantId;
+                  const perfDates = perfId
+                    ? (validation.summaryMap[perfId]?.assignedDates ?? [])
+                    : [];
+                  if (perfDates.length > 1) {
+                    removeDayEntries(perfDates);
+                    showToast(`${resolvedGrant?.label ?? '성과제'} (${perfDates.length}일) 기록을 삭제했습니다.`);
+                    return;
+                  }
+                }
                 removeDayEntry(selectedDate);
                 showToast(`${selectedDate} 기록을 삭제했습니다.`);
               }}
@@ -501,51 +661,29 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
         </div>
       )}
 
-      {/* Category quick grid (12 buttons: 11 Predy + 면회외출) */}
-      <div>
-        <span className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-300">
-          종류 선택 (선택 시 아래 해당 목록 표시)
-        </span>
-        <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-3 gap-1.5">
-          {EDITOR_CATEGORIES.map((cat) => {
-            const isVisit = cat === 'visit_outing';
-            const bgHex = isVisit ? VISIT_OUTING_META.hex : CATEGORY_META[cat].hex;
-            const fgHex = isVisit ? VISIT_OUTING_META.textHex : CATEGORY_META[cat].textHex;
-            const label = isVisit
-              ? VISIT_OUTING_META.label
-              : cat === 'outing'
-                ? '외출(평일)'
-                : CATEGORY_META[cat].label;
-            const isApplied = isVisit
-              ? isCurrentVisitOuting
-              : entry?.category === cat && !(cat === 'outing' && isCurrentVisitOuting);
-            const isFocused = focusedCategory === cat && !showAllGrants;
-            const hasAnyFocus = focusedCategory !== null && !showAllGrants;
-
-            return (
-              <button
-                key={cat}
-                type="button"
-                aria-pressed={isFocused}
-                onClick={() => handleCategoryClick(cat)}
-                className={`inline-flex min-h-10 min-w-0 items-center justify-center gap-1 truncate rounded-xl border px-1.5 text-xs font-bold transition-all active:scale-95 ${
-                  isFocused
-                    ? 'border-slate-900 dark:border-white ring-2 ring-offset-2 ring-slate-900 dark:ring-white dark:ring-offset-slate-900 shadow-sm'
-                    : isApplied
-                      ? 'border-slate-900 dark:border-white ring-1 ring-slate-900/40 dark:ring-white/60'
-                      : hasAnyFocus
-                        ? 'border-slate-200 dark:border-slate-700 opacity-75 hover:opacity-100'
-                        : 'border-slate-200 dark:border-slate-700'
-                }`}
-                style={{ backgroundColor: bgHex, color: fgHex }}
-              >
-                {isApplied && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
-                <span className="truncate">{label}</span>
-              </button>
-            );
-          })}
+      {/* Warnings on this date */}
+      {dayWarnings.length > 0 && (
+        <div className="space-y-1.5">
+          {dayWarnings.map((w) => (
+            <div
+              key={w.id}
+              className={`flex items-start gap-2 rounded-xl border p-2.5 text-xs ${
+                w.severity === 'error'
+                  ? 'border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 text-red-800 dark:text-red-200'
+                  : w.severity === 'warning'
+                    ? 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200'
+                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="font-bold">{w.title}</p>
+                <p className="mt-0.5 opacity-90">{w.message}</p>
+              </div>
+            </div>
+          ))}
         </div>
-      </div>
+      )}
 
       {/* Category-filtered grant list & quick-add */}
       <div className="space-y-2">
@@ -773,7 +911,7 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
               Boolean(entry?.grantId))
           ) && (
             <p className="text-[11px] font-medium text-blue-700 dark:text-blue-400">
-              아래 항목을 탭하면 {selectedDate}에 바로 적용됩니다.
+              아래 항목을 탭하면 {selectedDate}에 바로 연결됩니다.
             </p>
           )}
 
@@ -826,6 +964,15 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
                     type="button"
                     onClick={() => {
                       if (g.kind === 'performance') {
+                        const isFullConsecutiveTriple =
+                          isLinkedHere &&
+                          s.assignedDates.length === 3 &&
+                          diffDays(s.assignedDates[0], s.assignedDates[1]) === 1 &&
+                          diffDays(s.assignedDates[1], s.assignedDates[2]) === 1;
+                        if (isFullConsecutiveTriple) {
+                          showToast(`${g.label}은 이미 이 날짜에 연결되어 있습니다.`);
+                          return;
+                        }
                         paintPerformanceTriple(selectedDate, g.id);
                         return;
                       }
@@ -890,7 +1037,7 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
                       </p>
                     </div>
                     <span className="shrink-0 whitespace-nowrap text-[11px] font-bold text-blue-700 dark:text-blue-400">
-                      {g.kind === 'performance' ? '3일 배치' : isLinkedHere ? '연결됨' : '연결'}
+                      {isLinkedHere ? '연결됨' : g.kind === 'performance' ? '3일 배치' : '연결'}
                     </span>
                   </button>
                 );

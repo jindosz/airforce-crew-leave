@@ -65,6 +65,8 @@ interface PlannerContextValue {
   setDayEntry: (date: ISODate, category: LeaveCategory, grantId?: string, note?: string) => void;
   setMultipleDayEntries: (entries: DayEntry[], saveUndo?: boolean) => void;
   removeDayEntry: (date: ISODate) => void;
+  removeDayEntries: (dates: ISODate[]) => void;
+  removeEntriesByGrantId: (grantId: string) => void;
   paintPerformanceTriple: (startDate: ISODate, grantId: string) => void;
   applyRecommendedTrip: (allocations: RecommendedAllocation[]) => void;
 
@@ -370,13 +372,28 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
   const setDayEntry = useCallback(
     (date: ISODate, category: LeaveCategory, grantId?: string, note?: string) => {
       if (!isValidISODate(date)) return;
-      commitState((prev) => ({
-        ...prev,
-        dayEntries: {
-          ...prev.dayEntries,
-          [date]: { date, category, grantId, note },
-        },
-      }));
+      commitState((prev) => {
+        const nextEntries = { ...prev.dayEntries };
+        const existing = prev.dayEntries[date];
+        // Replacing a day inside a linked 성과제 triple clears the entire triple in one undoable commit
+        if (
+          existing &&
+          existing.category === 'performance' &&
+          existing.grantId &&
+          (category !== 'performance' || existing.grantId !== grantId)
+        ) {
+          for (const [k, v] of Object.entries(nextEntries)) {
+            if (v.grantId === existing.grantId) {
+              delete nextEntries[k];
+            }
+          }
+        }
+        nextEntries[date] = { date, category, grantId, note };
+        return {
+          ...prev,
+          dayEntries: nextEntries,
+        };
+      });
     },
     [commitState],
   );
@@ -405,6 +422,42 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
         const nextEntries = { ...prev.dayEntries };
         delete nextEntries[date];
         return { ...prev, dayEntries: nextEntries };
+      });
+    },
+    [commitState],
+  );
+
+  const removeDayEntries = useCallback(
+    (dates: ISODate[]) => {
+      if (dates.length === 0) return;
+      commitState((prev) => {
+        let changed = false;
+        const nextEntries = { ...prev.dayEntries };
+        for (const d of dates) {
+          if (nextEntries[d]) {
+            delete nextEntries[d];
+            changed = true;
+          }
+        }
+        return changed ? { ...prev, dayEntries: nextEntries } : prev;
+      });
+    },
+    [commitState],
+  );
+
+  const removeEntriesByGrantId = useCallback(
+    (grantId: string) => {
+      if (!grantId) return;
+      commitState((prev) => {
+        let changed = false;
+        const nextEntries = { ...prev.dayEntries };
+        for (const [k, v] of Object.entries(nextEntries)) {
+          if (v.grantId === grantId) {
+            delete nextEntries[k];
+            changed = true;
+          }
+        }
+        return changed ? { ...prev, dayEntries: nextEntries } : prev;
       });
     },
     [commitState],
@@ -675,6 +728,8 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
     setDayEntry,
     setMultipleDayEntries,
     removeDayEntry,
+    removeDayEntries,
+    removeEntriesByGrantId,
     paintPerformanceTriple,
     applyRecommendedTrip,
     addMileage,

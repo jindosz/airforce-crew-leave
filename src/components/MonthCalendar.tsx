@@ -43,6 +43,7 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
     setActiveBrush,
     setDayEntry,
     removeDayEntry,
+    removeEntriesByGrantId,
     paintPerformanceTriple,
     showToast,
   } = usePlannerStore();
@@ -220,7 +221,7 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
       .filter(
         (s) =>
           s.grant.kind === 'crew' &&
-          s.remainingDays > 0 &&
+          (s.remainingDays > 0 || activeBrush?.grantId === s.grant.id) &&
           s.grant.usableFrom &&
           s.grant.expiresOn &&
           s.grant.usableFrom <= monthEnd &&
@@ -240,7 +241,7 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
         (s) =>
           s.grant.kind === 'visit_outing' &&
           !s.grant.unusableShortWindow &&
-          s.remainingDays > 0 &&
+          (s.remainingDays > 0 || activeBrush?.grantId === s.grant.id) &&
           s.grant.usableFrom &&
           s.grant.expiresOn &&
           s.grant.usableFrom <= monthEnd &&
@@ -256,7 +257,7 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
     }
 
     return items;
-  }, [validation.summaries, visibleMonth]);
+  }, [validation.summaries, visibleMonth, activeBrush?.grantId]);
 
   const [yStr, mStr] = visibleMonth.split('-');
   const year = Number(yStr);
@@ -276,6 +277,16 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
 
     if (activeBrush) {
       if (activeBrush.category === 'performance' && activeBrush.grantId) {
+        const existing = state.dayEntries[iso];
+        if (
+          existing &&
+          existing.category === 'performance' &&
+          existing.grantId === activeBrush.grantId
+        ) {
+          removeEntriesByGrantId(activeBrush.grantId);
+          showToast(`${activeBrush.label} 배치를 해제했습니다.`);
+          return;
+        }
         paintPerformanceTriple(iso, activeBrush.grantId);
         return;
       }

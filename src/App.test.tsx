@@ -223,11 +223,17 @@ describe('AirForce Crew Leave App integration', () => {
     fireEvent.click(screen.getAllByRole('button', { name: '7월' })[0]);
     fireEvent.click(screen.getAllByRole('button', { name: /^2026-07-16/ })[0]);
 
-    // Click 위로 휴가 -> shows 위로 휴가 목록 (crew grants shown, performance hidden)
+    // Click 위로 휴가 -> IMMEDIATELY applies 6월 크루위로 and shows 위로 휴가 목록 (performance hidden)
     fireEvent.click(screen.getByRole('button', { name: '위로 휴가' }));
     expect(await screen.findByText('위로 휴가 목록 (크루위로 · 기타)')).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: /6월 크루위로.*7\/1 출영 ~ 8\/31.*연결/ }).length).toBeGreaterThan(0);
+    expect(await screen.findByRole('button', { name: /6월 크루위로.*7\/1 출영 ~ 8\/31.*연결됨/ })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^2026-07-16/ })[0].getAttribute('aria-label')).toContain('위로 휴가');
     expect(screen.queryByRole('button', { name: /성과제 1차.*3일 배치/ })).not.toBeInTheDocument();
+
+    // Regression: 12-button grid ("종류 선택") stays ABOVE the current-entry card ("[삭제]") to avoid layout shift
+    const gridHeading = screen.getByText(/종류 선택/);
+    const deleteBtn = screen.getByRole('button', { name: '삭제' });
+    expect(gridHeading.compareDocumentPosition(deleteBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // Open inline quick-add, create "대대장 위로" (2일), verify it is added and linked to 2026-07-16
     fireEvent.click(screen.getByRole('button', { name: '추가' }));
@@ -297,5 +303,85 @@ describe('AirForce Crew Leave App integration', () => {
     // Explicit button switches to 면회외출 목록
     fireEvent.click(screen.getByRole('button', { name: '면회외출 목록 보기' }));
     expect(await screen.findByText('면회외출 목록 (주말·공휴일)')).toBeInTheDocument();
+  });
+
+  it('applies 면회외출 and 성과제 in one tap, protects occupied neighbors, deletes/undoes full triple, and toggles 성과제 brush off', async () => {
+    renderApp();
+    fireEvent.click(await screen.findByRole('button', { name: /바로 시작하기/ }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /공군 크루제 휴가 계획/ })).not.toBeInTheDocument();
+    });
+
+    const getEditorBtn = (label: string) =>
+      screen.getAllByRole('button', { name: label }).find((el) => el.hasAttribute('aria-pressed'))!;
+
+    // 1. 면회외출 1-tap apply on holiday (2026-07-17 제헌절)
+    fireEvent.click(screen.getAllByRole('button', { name: '7월' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /^2026-07-17 제헌절/ })[0]);
+    fireEvent.click(getEditorBtn('면회외출'));
+    expect(await screen.findByRole('button', { name: /면회외출 1차.*연결됨/ })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^2026-07-17/ })[0].getAttribute('aria-label')).toContain('면회외출');
+
+    // 면회외출 on weekday (2026-07-16) must NOT overwrite existing 공가
+    fireEvent.click(screen.getAllByRole('button', { name: /^2026-07-16/ })[0]);
+    fireEvent.click(getEditorBtn('공가'));
+    expect(screen.getAllByRole('button', { name: /^2026-07-16/ })[0].getAttribute('aria-label')).toContain('공가');
+    fireEvent.click(getEditorBtn('면회외출'));
+    expect(await screen.findByRole('status')).toHaveTextContent(/주말·공휴일/);
+    expect(screen.getAllByRole('button', { name: /^2026-07-16/ })[0].getAttribute('aria-label')).toContain('공가');
+
+    // 2. 성과제 1-tap apply on empty 3-day span (2026-07-13..15)
+    fireEvent.click(screen.getAllByRole('button', { name: /^2026-07-13/ })[0]);
+    fireEvent.click(getEditorBtn('성과제'));
+    expect(await screen.findByRole('button', { name: /성과제 1차.*연결됨/ })).toBeInTheDocument();
+    for (const d of ['2026-07-13', '2026-07-14', '2026-07-15']) {
+      expect(screen.getAllByRole('button', { name: new RegExp(`^${d}`) })[0].getAttribute('aria-label')).toContain('성과제');
+    }
+
+    // [삭제] removes all 3 days in 1 undoable action
+    fireEvent.click(screen.getByRole('button', { name: '삭제' }));
+    for (const d of ['2026-07-13', '2026-07-14', '2026-07-15']) {
+      expect(screen.getAllByRole('button', { name: new RegExp(`^${d}`) })[0].getAttribute('aria-label')).not.toContain('성과제');
+    }
+    fireEvent.click(screen.getByRole('button', { name: /실행취소/ }));
+    for (const d of ['2026-07-13', '2026-07-14', '2026-07-15']) {
+      expect(screen.getAllByRole('button', { name: new RegExp(`^${d}`) })[0].getAttribute('aria-label')).toContain('성과제');
+    }
+
+    // Replacing 성과제 on 2026-07-13 with 일병 연가 clears 7/14 & 7/15 in 1 undoable step (no orphaned 2-day split)
+    fireEvent.click(getEditorBtn('일병 연가'));
+    expect(screen.getAllByRole('button', { name: /^2026-07-13/ })[0].getAttribute('aria-label')).toContain('일병 연가');
+    expect(screen.getAllByRole('button', { name: /^2026-07-14/ })[0].getAttribute('aria-label')).not.toContain('성과제');
+    expect(screen.getAllByRole('button', { name: /^2026-07-15/ })[0].getAttribute('aria-label')).not.toContain('성과제');
+    fireEvent.click(screen.getByRole('button', { name: /실행취소/ }));
+    for (const d of ['2026-07-13', '2026-07-14', '2026-07-15']) {
+      expect(screen.getAllByRole('button', { name: new RegExp(`^${d}`) })[0].getAttribute('aria-label')).toContain('성과제');
+    }
+
+    // Remove triple again, occupy 2026-07-14 with 공가, verify tapping 성과제 on 2026-07-13 skips auto-apply
+    fireEvent.click(screen.getByRole('button', { name: '삭제' }));
+    fireEvent.click(screen.getAllByRole('button', { name: /^2026-07-14/ })[0]);
+    fireEvent.click(getEditorBtn('공가'));
+    fireEvent.click(screen.getAllByRole('button', { name: /^2026-07-13/ })[0]);
+    fireEvent.click(getEditorBtn('성과제'));
+    expect(await screen.findByRole('status')).toHaveTextContent(/기존 일정이 있어 자동 배치를 건너뛰었습니다/);
+    expect(screen.getAllByRole('button', { name: /^2026-07-14/ })[0].getAttribute('aria-label')).toContain('공가');
+    expect(screen.getAllByRole('button', { name: /^2026-07-13/ })[0].getAttribute('aria-label')).not.toContain('성과제');
+
+    // Clear 2026-07-14 so we can test 원탭 칠하기 성과제 brush toggle-off
+    fireEvent.click(screen.getAllByRole('button', { name: /^2026-07-14/ })[0]);
+    fireEvent.click(screen.getByRole('button', { name: '삭제' }));
+
+    // 3. 원탭 칠하기 성과제 brush toggles off the full triple when tapping an already-painted 성과제 day
+    fireEvent.click(screen.getAllByRole('button', { name: '성과제 1차(3일)' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /^2026-07-13/ })[0]);
+    for (const d of ['2026-07-13', '2026-07-14', '2026-07-15']) {
+      expect(screen.getAllByRole('button', { name: new RegExp(`^${d}`) })[0].getAttribute('aria-label')).toContain('성과제');
+    }
+    fireEvent.click(screen.getAllByRole('button', { name: /^2026-07-13/ })[0]);
+    expect(await screen.findByRole('status')).toHaveTextContent(/배치를 해제했습니다/);
+    for (const d of ['2026-07-13', '2026-07-14', '2026-07-15']) {
+      expect(screen.getAllByRole('button', { name: new RegExp(`^${d}`) })[0].getAttribute('aria-label')).not.toContain('성과제');
+    }
   });
 });

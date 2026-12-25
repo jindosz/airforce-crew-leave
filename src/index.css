@@ -70,6 +70,14 @@
     text-align: left;
   }
 
+  button {
+    touch-action: manipulation;
+  }
+
+  [data-testid='calendar-grid'] button {
+    touch-action: pan-y pinch-zoom;
+  }
+
   button:not(:disabled),
   a[href] {
     cursor: pointer;
