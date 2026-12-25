@@ -21,7 +21,7 @@ import { usePlannerStore, type ActiveBrush } from '../state/usePlannerStore';
 import type { YearMonth } from '../domain/types';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
-const SWIPE_MOVE_THRESHOLD_PX = 10;
+const SWIPE_MOVE_THRESHOLD_PX = 14;
 const SWIPE_TRIGGER_PX = 50;
 const SWIPE_EDGE_GUARD_PX = 24;
 

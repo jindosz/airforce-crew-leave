@@ -327,13 +327,12 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
       setCgExpiry('');
     }
 
+    setFocusedCategory(cat);
+
     if (cat === 'outing' && isHolidayOrWeekend) {
-      showToast('일반 외출은 평일에만 사용할 수 있습니다. 면회외출 목록을 확인하세요.');
-      setFocusedCategory('visit_outing');
+      showToast('일반 외출은 평일에만 사용할 수 있습니다.');
       return;
     }
-
-    setFocusedCategory(cat);
 
     if (cat === 'visit_outing' || MULTI_GRANT_CATEGORIES.has(cat)) {
       return;
@@ -347,6 +346,8 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
     }
 
     setDayEntry(selectedDate, cat);
+    const label = cat === 'outing' ? '외출(평일)' : CATEGORY_META[cat].label;
+    showToast(`${selectedDate} · ${label}`);
   };
 
   const handleQuickAddMileage = (e: React.FormEvent) => {
@@ -519,6 +520,7 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
               ? isCurrentVisitOuting
               : entry?.category === cat && !(cat === 'outing' && isCurrentVisitOuting);
             const isFocused = focusedCategory === cat && !showAllGrants;
+            const hasAnyFocus = focusedCategory !== null && !showAllGrants;
 
             return (
               <button
@@ -526,16 +528,19 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
                 type="button"
                 aria-pressed={isFocused}
                 onClick={() => handleCategoryClick(cat)}
-                className={`min-h-10 min-w-0 truncate rounded-xl border px-1.5 text-xs font-bold transition-all active:scale-95 ${
-                  isApplied
-                    ? 'border-slate-900 dark:border-white ring-2 ring-slate-900/30 dark:ring-white/50'
-                    : isFocused
-                      ? 'border-blue-600 dark:border-blue-400 ring-2 ring-blue-500/40'
-                      : 'border-slate-200 dark:border-slate-700'
+                className={`inline-flex min-h-10 min-w-0 items-center justify-center gap-1 truncate rounded-xl border px-1.5 text-xs font-bold transition-all active:scale-95 ${
+                  isFocused
+                    ? 'border-slate-900 dark:border-white ring-2 ring-offset-2 ring-slate-900 dark:ring-white dark:ring-offset-slate-900 shadow-sm'
+                    : isApplied
+                      ? 'border-slate-900 dark:border-white ring-1 ring-slate-900/40 dark:ring-white/60'
+                      : hasAnyFocus
+                        ? 'border-slate-200 dark:border-slate-700 opacity-75 hover:opacity-100'
+                        : 'border-slate-200 dark:border-slate-700'
                 }`}
                 style={{ backgroundColor: bgHex, color: fgHex }}
               >
-                {label}
+                {isApplied && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
+                <span className="truncate">{label}</span>
               </button>
             );
           })}
@@ -729,9 +734,24 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
 
         {/* Concise rule hint for outing/off/visit_outing */}
         {!showAllGrants && focusedCategory === 'outing' && (
-          <p className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3 text-xs text-slate-600 dark:text-slate-300">
-            일반 외출은 평일에만 사용할 수 있으며 휴가 일수에서 차감되지 않습니다.
-          </p>
+          isHolidayOrWeekend ? (
+            <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 p-3 space-y-2">
+              <p className="text-xs font-semibold text-amber-900 dark:text-amber-200">
+                {selectedDate}은 {holidayName ? `공휴일(${holidayName})` : '주말'}이라 일반 외출을 사용할 수 없습니다.
+              </p>
+              <button
+                type="button"
+                onClick={() => setFocusedCategory('visit_outing')}
+                className="inline-flex min-h-8 items-center justify-center rounded-lg border border-cyan-300 dark:border-cyan-700 bg-cyan-600 px-3 text-xs font-bold text-white hover:bg-cyan-700"
+              >
+                면회외출 목록 보기
+              </button>
+            </div>
+          ) : (
+            <p className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3 text-xs text-slate-600 dark:text-slate-300">
+              일반 외출은 평일에만 사용할 수 있으며 휴가 일수에서 차감되지 않습니다.
+            </p>
+          )
         )}
         {!showAllGrants && focusedCategory === 'off' && (
           <p className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3 text-xs text-slate-600 dark:text-slate-300">
@@ -743,6 +763,19 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
             선택한 날짜({selectedDate})는 평일입니다. 면회외출은 주말·공휴일에만 연결할 수 있습니다.
           </p>
         )}
+        {!showAllGrants &&
+          focusedCategory !== null &&
+          MULTI_GRANT_CATEGORIES.has(focusedCategory) &&
+          !(
+            (focusedCategory === 'visit_outing' && isCurrentVisitOuting) ||
+            (focusedCategory !== 'visit_outing' &&
+              entry?.category === focusedCategory &&
+              Boolean(entry?.grantId))
+          ) && (
+            <p className="text-[11px] font-medium text-blue-700 dark:text-blue-400">
+              아래 항목을 탭하면 {selectedDate}에 바로 적용됩니다.
+            </p>
+          )}
 
         {/* Filtered grant items */}
         {(!isAnnualOrOffOrOuting || showAllGrants) && (

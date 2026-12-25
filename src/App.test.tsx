@@ -272,4 +272,30 @@ describe('AirForce Crew Leave App integration', () => {
     const juneCrewButtons = screen.getAllByRole('button', { name: /6월 크루위로.*7\/1 출영 ~ 8\/31/ });
     expect(juneCrewButtons[0].textContent).not.toContain('가능');
   });
+
+  it('keeps 외출(평일) selected on holidays instead of silently switching to 면회외출', async () => {
+    renderApp();
+    fireEvent.click(await screen.findByRole('button', { name: /바로 시작하기/ }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /공군 크루제 휴가 계획/ })).not.toBeInTheDocument();
+    });
+
+    // Select 제헌절 (2026-07-17, holiday Friday)
+    fireEvent.click(screen.getAllByRole('button', { name: '7월' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /^2026-07-17 제헌절/ })[0]);
+
+    const outingEditorBtn = screen
+      .getAllByRole('button', { name: '외출(평일)' })
+      .find((el) => el.hasAttribute('aria-pressed'))!;
+    fireEvent.click(outingEditorBtn);
+
+    // Must stay focused on 일반 외출 안내 (평일 전용), NOT silently jump to 면회외출
+    expect(await screen.findByText('일반 외출 안내 (평일 전용)')).toBeInTheDocument();
+    expect(screen.queryByText('면회외출 목록 (주말·공휴일)')).not.toBeInTheDocument();
+    expect(screen.getByText(/공휴일\(제헌절\)/)).toBeInTheDocument();
+
+    // Explicit button switches to 면회외출 목록
+    fireEvent.click(screen.getByRole('button', { name: '면회외출 목록 보기' }));
+    expect(await screen.findByText('면회외출 목록 (주말·공휴일)')).toBeInTheDocument();
+  });
 });
