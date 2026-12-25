@@ -2,12 +2,20 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDefaultState, parseAndValidateBackupJson, SCHEMA_VERSION, serializeBackupJson } from './schema';
 import { readFromMirror, writeToMirror } from './mirror';
-import { loadStateFromIDB, saveStateToIDB } from './db';
-import { loadLatestState, persistState, pushUndoSnapshot, popUndoSnapshot, clearUndoSnapshots } from './backup';
+import { clearIDB, loadStateFromIDB, saveStateToIDB } from './db';
+import {
+  loadLatestState,
+  loadLatestStateResult,
+  persistState,
+  pushUndoSnapshot,
+  popUndoSnapshot,
+  clearUndoSnapshots,
+} from './backup';
 
 describe('offline storage, schema, mirror, and backup', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     localStorage.clear();
+    await clearIDB();
     clearUndoSnapshots();
   });
 
@@ -71,5 +79,14 @@ describe('offline storage, schema, mirror, and backup', () => {
     const undone = popUndoSnapshot();
     expect(undone?.profile.name).toBe(state.profile.name);
     expect(popUndoSnapshot()).toBeNull();
+  });
+
+  it('reports corrupted storage instead of returning null/empty', async () => {
+    localStorage.setItem('airforce-crew-leave:mirror:v1', '{"profile":{"enlistmentDate":""}}');
+    const res = await loadLatestStateResult();
+    expect(res.status).toBe('corrupted');
+    if (res.status === 'corrupted') {
+      expect(res.rawText).toContain('enlistmentDate');
+    }
   });
 });

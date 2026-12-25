@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CalendarDays,
+  Download,
   Grid3X3,
   Settings,
   Vault,
 } from 'lucide-react';
+import { downloadTextFile } from './storage/backup';
 import { DayEditorContent, TripRecommendModal } from './components/DayEditorSheet';
 import { FullScheduleView } from './components/FullScheduleView';
 import { GrantVaultPanel } from './components/GrantVaultPanel';
@@ -25,6 +27,7 @@ export default function App() {
   const {
     hydrated,
     needsOnboarding,
+    corruptedBackup,
     validation,
     toast,
     clearToast,
@@ -32,6 +35,7 @@ export default function App() {
     setVisibleMonth,
     dismissOnboardingFlag,
     setDismissOnboardingFlag,
+    dismissCorruptedAndReset,
   } = usePlannerStore();
 
   const [mobileTab, setMobileTab] = useState<MobileTab>('calendar');
@@ -263,8 +267,55 @@ export default function App() {
         </div>
       )}
 
+      {/* Corrupted Storage Recovery Dialog (prevents silently overwriting damaged data) */}
+      {corruptedBackup && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="corrupt-title"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-red-200 bg-white p-5 space-y-4">
+            <div className="flex items-center gap-2 text-red-700">
+              <AlertTriangle className="h-6 w-6 shrink-0" aria-hidden="true" />
+              <h2 id="corrupt-title" className="text-base font-extrabold">
+                저장된 데이터가 손상되었습니다
+              </h2>
+            </div>
+            <p className="text-xs text-slate-600">
+              기존 데이터를 자동으로 덮어쓰지 않고 보존했습니다. 먼저 원본 데이터를 파일로 백업한 뒤 초기화해 주세요.
+              <br />
+              <span className="text-red-700 font-semibold">원인: {corruptedBackup.error}</span>
+            </p>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  downloadTextFile(
+                    corruptedBackup.rawText,
+                    'airforce-crew-leave-corrupted-raw.json',
+                    'application/json;charset=utf-8',
+                  )
+                }
+                className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 text-sm font-bold text-blue-700"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                원본 손상 데이터 다운로드
+              </button>
+              <button
+                type="button"
+                onClick={() => void dismissCorruptedAndReset()}
+                className="min-h-11 rounded-xl bg-red-600 text-sm font-bold text-white hover:bg-red-700"
+              >
+                초기화 후 새로 시작
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Modals */}
-      {needsOnboarding && (
+      {needsOnboarding && !corruptedBackup && (
         <OnboardingModal onRequestImport={() => setImportModalOpen(true)} />
       )}
       <TripRecommendModal open={tripModalOpen} onClose={() => setTripModalOpen(false)} />

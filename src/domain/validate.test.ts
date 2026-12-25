@@ -297,4 +297,58 @@ describe('validation & expiry warning engine', () => {
     ]);
     expect(recs.reduce((acc, r) => acc + r.dates.length, 0)).toBe(8);
   });
+
+  it('flags unmatched performance days placed before first cycle as perf_unmatched error', () => {
+    const state = makeState({
+      dayEntries: entriesFromList([
+        // perf:1 starts 2026-07-03; 2026-06-10..12 is before any valid cycle
+        { date: '2026-06-10', category: 'performance' },
+        { date: '2026-06-11', category: 'performance' },
+        { date: '2026-06-12', category: 'performance' },
+      ]),
+    });
+    const res = validatePlan(state, '2026-06-15');
+    expect(res.allocation.unlinkedPerformanceDates).toEqual([
+      '2026-06-10',
+      '2026-06-11',
+      '2026-06-12',
+    ]);
+    expect(res.warnings.some((w) => w.code === 'perf_unmatched' && w.severity === 'error')).toBe(
+      true,
+    );
+  });
+
+  it('marks unassigned performance at D-1 (only 2 calendar days left) as expired error', () => {
+    const state = makeState();
+    // perf:1 expires 2026-08-13 -> on 2026-08-12 only 2 days remain (08-12, 08-13)
+    const d1Res = validatePlan(state, '2026-08-12');
+    expect(d1Res.summaryMap['perf:1'].status).toBe('expired');
+    expect(d1Res.warnings.find((w) => w.grantId === 'perf:1')?.severity).toBe('error');
+    // on 2026-08-11 3 days remain (08-11, 08-12, 08-13) -> imminent warning
+    const d2Res = validatePlan(state, '2026-08-11');
+    expect(d2Res.summaryMap['perf:1'].status).toBe('imminent');
+    expect(d2Res.warnings.find((w) => w.grantId === 'perf:1')?.severity).toBe('warning');
+  });
+
+  it('skips existing entries in recommendAllocationsForRange and requires consecutive empty days for performance', () => {
+    const state = makeState({
+      dayEntries: entriesFromList([
+        { date: '2026-08-03', category: 'official' },
+      ]),
+    });
+    const validation = validatePlan(state, '2026-07-10');
+    // Free dates in 08-01..08-05 are [01, 02] and [04, 05] -> NO 3 consecutive empty days!
+    const recs = recommendAllocationsForRange(
+      '2026-08-01',
+      '2026-08-05',
+      validation.grants,
+      validation.summaries,
+      validation.schedule,
+      state.dayEntries,
+    );
+    const recDates = recs.flatMap((r) => r.dates);
+    expect(recDates).not.toContain('2026-08-03');
+    expect(recs.some((r) => r.category === 'performance')).toBe(false);
+    expect(recDates.sort()).toEqual(['2026-08-01', '2026-08-02', '2026-08-04', '2026-08-05']);
+  });
 });

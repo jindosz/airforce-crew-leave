@@ -88,6 +88,19 @@ export function validatePlan(state: PlannerState, referenceDate: ISODate): Valid
     });
   }
 
+  // Unmatched performance dates (e.g. before first cycle or inside final <3d window)
+  if (allocation.unlinkedPerformanceDates.length > 0) {
+    warnings.push({
+      id: `perf-unmatched:${allocation.unlinkedPerformanceDates[0]}`,
+      severity: 'error',
+      code: 'perf_unmatched',
+      title: `매칭되지 않은 성과제 ${allocation.unlinkedPerformanceDates.length}일`,
+      message: `배치된 성과제 날짜(${allocation.unlinkedPerformanceDates.map(formatShortDate).join(', ')})에 해당하는 유효한 성과제 회차가 없습니다.`,
+      date: allocation.unlinkedPerformanceDates[0],
+      dates: allocation.unlinkedPerformanceDates,
+    });
+  }
+
   // Unlinked Predy-imported reward / consolation days
   if (allocation.unlinkedRewardDates.length > 0) {
     warnings.push({
@@ -192,6 +205,17 @@ export function validatePlan(state: PlannerState, referenceDate: ISODate): Valid
             code: 'perf_expired',
             title: `${grant.label} 소멸됨`,
             message: `${grant.expiresOn}까지 3일 연속 미사용으로 짤렸습니다.`,
+            grantId: grant.id,
+            date: grant.expiresOn,
+          });
+        } else if (grant.expiresOn && diffDays(referenceDate, grant.expiresOn) + 1 < 3) {
+          status = 'expired';
+          warnings.push({
+            id: `perf-exp-short:${grant.id}`,
+            severity: 'error',
+            code: 'perf_expired',
+            title: `${grant.label} 사용 불가 (잔여 3일 미만)`,
+            message: `마감(${grant.expiresOn})까지 3일 연속 배치할 수 있는 날짜가 부족해 소멸됩니다.`,
             grantId: grant.id,
             date: grant.expiresOn,
           });

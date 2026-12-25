@@ -1,22 +1,41 @@
 import type { PlannerState } from '../domain/types';
-import { clearIDB, loadStateFromIDB, saveStateToIDB } from './db';
-import { clearMirror, readFromMirror, writeToMirror } from './mirror';
+import {
+  clearIDB,
+  loadStateFromIDBResult,
+  saveStateToIDB,
+  type StorageLoadResult,
+} from './db';
+import { clearMirror, readFromMirrorResult, writeToMirror } from './mirror';
 import { serializeBackupJson } from './schema';
 
-const MAX_UNDO_SNAPSHOTS = 10;
+const MAX_UNDO_SNAPSHOTS = 25;
 const undoStack: PlannerState[] = [];
 
-export async function loadLatestState(): Promise<PlannerState | null> {
-  const [idbState, mirrorState] = await Promise.all([loadStateFromIDB(), Promise.resolve(readFromMirror())]);
-  if (!idbState && !mirrorState) return null;
-  if (idbState && !mirrorState) return idbState;
-  if (!idbState && mirrorState) return mirrorState;
-  return idbState!.revision >= mirrorState!.revision ? idbState : mirrorState;
+export async function loadLatestStateResult(): Promise<StorageLoadResult> {
+  const [idbRes, mirrorRes] = await Promise.all([
+    loadStateFromIDBResult(),
+    Promise.resolve(readFromMirrorResult()),
+  ]);
+
+  if (idbRes.status === 'ok' && mirrorRes.status === 'ok') {
+    return idbRes.state.revision >= mirrorRes.state.revision ? idbRes : mirrorRes;
+  }
+  if (idbRes.status === 'ok') return idbRes;
+  if (mirrorRes.status === 'ok') return mirrorRes;
+  if (idbRes.status === 'corrupted') return idbRes;
+  if (mirrorRes.status === 'corrupted') return mirrorRes;
+  return { status: 'empty' };
 }
 
-export async function persistState(state: PlannerState): Promise<void> {
-  writeToMirror(state);
-  await saveStateToIDB(state);
+export async function loadLatestState(): Promise<PlannerState | null> {
+  const res = await loadLatestStateResult();
+  return res.status === 'ok' ? res.state : null;
+}
+
+export async function persistState(state: PlannerState): Promise<boolean> {
+  const mirrorOk = writeToMirror(state);
+  const idbOk = await saveStateToIDB(state);
+  return mirrorOk || idbOk;
 }
 
 export async function clearAllStoredState(): Promise<void> {
@@ -46,12 +65,19 @@ export function clearUndoSnapshots(): void {
 
 export function downloadBackupFile(state: PlannerState): void {
   const json = serializeBackupJson(state);
-  const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+  downloadTextFile(
+    json,
+    `airforce-crew-leave-${state.profile.name.trim() || `${state.profile.cohort ?? 'custom'}기`}.json`,
+    'application/json;charset=utf-8',
+  );
+}
+
+export function downloadTextFile(content: string, filename: string, mimeType: string): void {
+  const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
-  const safeName = state.profile.name.trim() || `${state.profile.cohort ?? 'custom'}기`;
   anchor.href = url;
-  anchor.download = `airforce-crew-leave-${safeName}.json`;
+  anchor.download = filename;
   document.body.appendChild(anchor);
   anchor.click();
   document.body.removeChild(anchor);

@@ -6,6 +6,11 @@ const DB_VERSION = 1;
 const STORE_NAME = 'planner';
 const STATE_KEY = 'current';
 
+export type StorageLoadResult =
+  | { status: 'empty' }
+  | { status: 'ok'; state: PlannerState }
+  | { status: 'corrupted'; rawText: string; error: string };
+
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
@@ -24,7 +29,7 @@ function openDB(): Promise<IDBDatabase> {
   });
 }
 
-export async function loadStateFromIDB(): Promise<PlannerState | null> {
+export async function loadStateFromIDBResult(): Promise<StorageLoadResult> {
   try {
     const db = await openDB();
     return await new Promise((resolve, reject) => {
@@ -33,12 +38,22 @@ export async function loadStateFromIDB(): Promise<PlannerState | null> {
       const req = store.get(STATE_KEY);
       req.onsuccess = () => {
         db.close();
-        if (!req.result) {
-          resolve(null);
+        if (req.result === undefined || req.result === null) {
+          resolve({ status: 'empty' });
           return;
         }
         const validated = validatePlannerState(req.result);
-        resolve(validated.ok ? validated.state : null);
+        if (validated.ok) {
+          resolve({ status: 'ok', state: validated.state });
+        } else {
+          let rawText = '';
+          try {
+            rawText = JSON.stringify(req.result, null, 2);
+          } catch {
+            rawText = String(req.result);
+          }
+          resolve({ status: 'corrupted', rawText, error: validated.error });
+        }
       };
       req.onerror = () => {
         db.close();
@@ -46,8 +61,13 @@ export async function loadStateFromIDB(): Promise<PlannerState | null> {
       };
     });
   } catch {
-    return null;
+    return { status: 'empty' };
   }
+}
+
+export async function loadStateFromIDB(): Promise<PlannerState | null> {
+  const res = await loadStateFromIDBResult();
+  return res.status === 'ok' ? res.state : null;
 }
 
 export async function saveStateToIDB(state: PlannerState): Promise<boolean> {

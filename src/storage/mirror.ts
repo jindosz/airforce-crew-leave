@@ -1,19 +1,31 @@
 import type { PlannerState } from '../domain/types';
+import type { StorageLoadResult } from './db';
 import { validatePlannerState } from './schema';
 
 const MIRROR_KEY = 'airforce-crew-leave:mirror:v1';
 
-export function readFromMirror(): PlannerState | null {
+export function readFromMirrorResult(): StorageLoadResult {
   try {
-    if (typeof localStorage === 'undefined') return null;
+    if (typeof localStorage === 'undefined') return { status: 'empty' };
     const raw = localStorage.getItem(MIRROR_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as unknown;
+    if (raw === null) return { status: 'empty' };
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return { status: 'corrupted', rawText: raw, error: '저장된 데이터가 손상되었습니다 (JSON 파싱 실패).' };
+    }
     const validated = validatePlannerState(parsed);
-    return validated.ok ? validated.state : null;
+    if (validated.ok) return { status: 'ok', state: validated.state };
+    return { status: 'corrupted', rawText: raw, error: validated.error };
   } catch {
-    return null;
+    return { status: 'empty' };
   }
+}
+
+export function readFromMirror(): PlannerState | null {
+  const res = readFromMirrorResult();
+  return res.status === 'ok' ? res.state : null;
 }
 
 export function writeToMirror(state: PlannerState): boolean {

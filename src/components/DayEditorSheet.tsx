@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Check, Sparkles, Trash2, X } from 'lucide-react';
-import { recommendAllocationsForRange } from '../domain/allocate';
+import { findOccupiedDatesInRange, recommendAllocationsForRange } from '../domain/allocate';
 import { addDays, formatShortDate } from '../domain/date';
 import { getRankInfo } from '../domain/service';
 import type { LeaveCategory } from '../domain/types';
@@ -230,9 +230,21 @@ interface TripModalProps {
 }
 
 export function TripRecommendModal({ open, onClose }: TripModalProps) {
-  const { selectedDate, validation, applyRecommendedTrip } = usePlannerStore();
+  const { state, selectedDate, validation, applyRecommendedTrip } = usePlannerStore();
   const [startDate, setStartDate] = useState(selectedDate);
   const [endDate, setEndDate] = useState(addDays(selectedDate, 2));
+
+  // Sync modal date range to currently selected calendar date each time it opens
+  useEffect(() => {
+    if (!open) return;
+    setStartDate(selectedDate);
+    setEndDate(addDays(selectedDate, 2));
+  }, [open, selectedDate]);
+
+  const occupiedDates = useMemo(() => {
+    if (!startDate || !endDate || startDate > endDate) return [];
+    return findOccupiedDatesInRange(startDate, endDate, state.dayEntries);
+  }, [startDate, endDate, state.dayEntries]);
 
   const recommended = useMemo(() => {
     if (!startDate || !endDate || startDate > endDate) return [];
@@ -242,8 +254,9 @@ export function TripRecommendModal({ open, onClose }: TripModalProps) {
       validation.grants,
       validation.summaries,
       validation.schedule,
+      state.dayEntries,
     );
-  }, [startDate, endDate, validation.grants, validation.summaries, validation.schedule]);
+  }, [startDate, endDate, validation.grants, validation.summaries, validation.schedule, state.dayEntries]);
 
   if (!open) return null;
 
@@ -309,6 +322,11 @@ export function TripRecommendModal({ open, onClose }: TripModalProps) {
         </div>
 
         <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
+          {occupiedDates.length > 0 && (
+            <p className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
+              기존 일정 {occupiedDates.length}일({occupiedDates.map(formatShortDate).join(', ')})은 덮어쓰지 않고 유지하며 빈 날짜만 추천합니다.
+            </p>
+          )}
           <div className="text-xs font-bold text-slate-700 mb-2">
             추천 조합 ({recommended.reduce((a, r) => a + r.dates.length, 0)}일)
           </div>

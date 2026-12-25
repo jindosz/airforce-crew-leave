@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { AlertTriangle, Check, ImagePlus, Upload, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { AlertTriangle, Check, ImagePlus, ShieldAlert, Upload, X } from 'lucide-react';
 import { COHORT_PRESETS, getCohortPreset } from '../domain/cohorts';
 import { toYearMonth } from '../domain/date';
 import { buildServiceSchedule } from '../domain/service';
@@ -18,18 +18,63 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
   const { state, importPredyEntries } = usePlannerStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [selectedCohort, setSelectedCohort] = useState<number>(state.profile.cohort ?? 878);
-  const [startYM, setStartYM] = useState(toYearMonth(state.profile.enlistmentDate));
+  const [sourceChoice, setSourceChoice] = useState<'current' | number>('current');
+  const [startYM, setStartYM] = useState(() => toYearMonth(state.profile.enlistmentDate));
   const [mode, setMode] = useState<'merge' | 'overwrite'>('merge');
+  const [applyProfileChange, setApplyProfileChange] = useState(false);
+  const [confirmAlignmentRisk, setConfirmAlignmentRisk] = useState(false);
   const [parsing, setParsing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<PredyParseResult | null>(null);
   const [overrides, setOverrides] = useState<Record<string, LeaveCategory | 'ignore'>>({});
 
+  // Sync with the latest profile every time the modal opens
+  useEffect(() => {
+    if (!open) return;
+    setSourceChoice('current');
+    setStartYM(toYearMonth(state.profile.enlistmentDate));
+    setMode('merge');
+    setApplyProfileChange(false);
+    setConfirmAlignmentRisk(false);
+    setError(null);
+    setResult(null);
+    setOverrides({});
+  }, [open, state.profile.enlistmentDate, state.profile.graduationDate, state.profile.cohort]);
+
   if (!open) return null;
 
-  const handleCohortPick = (c: number) => {
-    setSelectedCohort(c);
+  const getActiveDates = () => {
+    if (sourceChoice === 'current') {
+      return {
+        enlistmentDate: state.profile.enlistmentDate,
+        graduationDate: state.profile.graduationDate,
+        cohort: state.profile.cohort,
+      };
+    }
+    const preset = getCohortPreset(sourceChoice);
+    if (preset) {
+      return {
+        enlistmentDate: preset.enlistmentDate,
+        graduationDate: preset.graduationDate,
+        cohort: preset.cohort,
+      };
+    }
+    return {
+      enlistmentDate: state.profile.enlistmentDate,
+      graduationDate: state.profile.graduationDate,
+      cohort: state.profile.cohort,
+    };
+  };
+
+  const handleCohortPick = (val: string) => {
+    if (val === 'current') {
+      setSourceChoice('current');
+      setStartYM(toYearMonth(state.profile.enlistmentDate));
+      setApplyProfileChange(false);
+      return;
+    }
+    const c = Number(val);
+    setSourceChoice(c);
     const p = getCohortPreset(c);
     if (p) setStartYM(toYearMonth(p.enlistmentDate));
   };
@@ -41,11 +86,10 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
     setError(null);
     setResult(null);
     setOverrides({});
+    setConfirmAlignmentRisk(false);
 
     try {
-      const preset = getCohortPreset(selectedCohort);
-      const enlistmentDate = preset?.enlistmentDate ?? state.profile.enlistmentDate;
-      const graduationDate = preset?.graduationDate ?? state.profile.graduationDate;
+      const { enlistmentDate, graduationDate } = getActiveDates();
       const schedule = buildServiceSchedule(enlistmentDate, graduationDate);
       const parsed = await parsePredyImageFile(file, {
         startYearMonth: startYM,
@@ -63,6 +107,8 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
 
   const handleApply = () => {
     if (!result) return;
+    if (result.hasAlignmentWarning && !confirmAlignmentRisk) return;
+
     const finalEntries = { ...result.entries };
     for (const [date, cat] of Object.entries(overrides)) {
       if (cat === 'ignore') {
@@ -71,18 +117,18 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
         finalEntries[date] = { date, category: cat };
       }
     }
-    const preset = getCohortPreset(selectedCohort);
-    importPredyEntries(
-      finalEntries,
-      mode,
-      preset && preset.cohort !== state.profile.cohort
+
+    const pickedPreset = sourceChoice !== 'current' ? getCohortPreset(sourceChoice) : undefined;
+    const profilePatch =
+      applyProfileChange && pickedPreset
         ? {
-            cohort: preset.cohort,
-            enlistmentDate: preset.enlistmentDate,
-            graduationDate: preset.graduationDate,
+            cohort: pickedPreset.cohort,
+            enlistmentDate: pickedPreset.enlistmentDate,
+            graduationDate: pickedPreset.graduationDate,
           }
-        : undefined,
-    );
+        : undefined;
+
+    importPredyEntries(finalEntries, mode, profilePatch);
     setResult(null);
     setOverrides({});
     onClose();
@@ -90,6 +136,9 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
   };
 
   const totalFound = result ? Object.keys(result.entries).length : 0;
+  const isDifferentPreset =
+    sourceChoice !== 'current' &&
+    sourceChoice !== state.profile.cohort;
 
   return (
     <div
@@ -123,16 +172,19 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label htmlFor="imp-cohort" className="block text-xs font-semibold text-slate-700 mb-1">
-              계획표 기수
+              계획표 기수 기준
             </label>
             <select
               id="imp-cohort"
-              value={selectedCohort}
-              onChange={(e) => handleCohortPick(Number(e.target.value))}
+              value={sourceChoice === 'current' ? 'current' : String(sourceChoice)}
+              onChange={(e) => handleCohortPick(e.target.value)}
               className="w-full min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm"
             >
+              <option value="current">
+                현재 프로필 ({state.profile.cohort ? `${state.profile.cohort}기` : '직접 입력'} · {state.profile.enlistmentDate})
+              </option>
               {COHORT_PRESETS.map((p) => (
-                <option key={p.cohort} value={p.cohort}>
+                <option key={p.cohort} value={String(p.cohort)}>
                   {p.cohort}기 ({p.enlistmentDate})
                 </option>
               ))}
@@ -151,6 +203,17 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
             />
           </div>
         </div>
+
+        {isDifferentPreset && (
+          <label className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-900 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={applyProfileChange}
+              onChange={(e) => setApplyProfileChange(e.target.checked)}
+            />
+            선택한 {sourceChoice}기로 내 프로필(입대일·수료일)도 함께 변경
+          </label>
+        )}
 
         <label className="flex min-h-24 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-blue-300 bg-blue-50/50 p-4 text-center transition-colors hover:bg-blue-50">
           <Upload className="h-6 w-6 text-blue-600" aria-hidden="true" />
@@ -177,18 +240,46 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
           <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-bold text-slate-900">
-                감지된 달: {result.detectedMonths}개월 · 추출된 휴가: {totalFound}일
+                감지: {result.detectedMonths}/{result.expectedMonthCount}개월 · 추출: {totalFound}일
               </span>
-              <span
-                className={`rounded-md px-1.5 py-0.5 font-bold ${
-                  result.calibratedPalette
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : 'bg-amber-100 text-amber-800'
-                }`}
-              >
-                {result.calibratedPalette ? '색상 자동 보정 성공' : '기본 색상표 사용'}
-              </span>
+              <div className="flex flex-wrap gap-1">
+                <span
+                  className={`rounded-md px-1.5 py-0.5 font-bold ${
+                    result.calibratedPalette
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {result.calibratedPalette ? '색상 보정 OK' : '기본 색상표'}
+                </span>
+                <span
+                  className={`rounded-md px-1.5 py-0.5 font-bold ${
+                    !result.hasAlignmentWarning
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-red-100 text-red-800'
+                  }`}
+                >
+                  {!result.hasAlignmentWarning ? '정렬 검증 OK' : '정렬 확인 필요'}
+                </span>
+              </div>
             </div>
+
+            {result.hasAlignmentWarning && (
+              <div className="space-y-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-900">
+                <div className="flex items-start gap-1.5 font-bold">
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
+                  <span>달 수 또는 요일 정렬이 선택한 기수/입대월과 맞지 않습니다. 날짜가 어긋날 수 있습니다.</span>
+                </div>
+                <label className="flex items-center gap-2 font-semibold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={confirmAlignmentRisk}
+                    onChange={(e) => setConfirmAlignmentRisk(e.target.checked)}
+                  />
+                  날짜 어긋남 가능성을 확인했으며 계속 적용하겠습니다
+                </label>
+              </div>
+            )}
 
             {result.warnings.length > 0 && (
               <div className="space-y-1">
@@ -220,7 +311,7 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
 
             <p className="text-xs text-slate-600">
               성과제 3일 블록 <strong>{result.autoLinkedPerformanceCount}개</strong> 자동 연결됨 ·{' '}
-              포상 {result.countsByCategory.reward}일 / 위로 {result.countsByCategory.consolation}일은 반영 후 경고 탭에서 마일리지·크루위로와 연결할 수 있습니다.
+              병합 시 같은 종류의 기존 마일리지/크루 연결과 메모는 유지됩니다.
             </p>
 
             {result.uncertainDays.length > 0 && (
@@ -281,9 +372,9 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
 
             <button
               type="button"
-              disabled={totalFound === 0}
+              disabled={totalFound === 0 || (result.hasAlignmentWarning && !confirmAlignmentRisk)}
               onClick={handleApply}
-              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 text-sm font-bold text-white hover:bg-blue-700 disabled:bg-slate-300"
+              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"
             >
               <Check className="h-4 w-4" aria-hidden="true" />
               {totalFound}일 기록 적용하기

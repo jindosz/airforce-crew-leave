@@ -58,6 +58,8 @@ export function FullScheduleView({ onOpenImport, onJumpToMonth }: Props) {
       const result = await exportSchedulePng(state, validation, referenceDate);
       if (result.mode === 'shared') {
         showToast('계획표 이미지를 공유했습니다.');
+      } else if (result.mode === 'canceled') {
+        // User intentionally dismissed the share sheet; do nothing
       } else if (result.mode === 'downloaded') {
         showToast('계획표 PNG 파일을 저장했습니다.');
         setPreviewUrl(result.dataUrl);

@@ -11,6 +11,7 @@ interface Props {
 export function WarningPanel({ onJumpToDate }: Props) {
   const { validation, linkDatesToGrant, addMileage, showToast } = usePlannerStore();
   const [filter, setFilter] = useState<'all' | WarningSeverity>('all');
+  const [conversionDates, setConversionDates] = useState<Record<string, string>>({});
 
   const unlinkedRewards = validation.allocation.unlinkedRewardDates;
   const unlinkedConsolations = validation.allocation.unlinkedConsolationDates;
@@ -71,17 +72,33 @@ export function WarningPanel({ onJumpToDate }: Props) {
                         {s.grant.label} 연결
                       </button>
                     ))}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const newId = addMileage(d, 'Predy 가져오기 연결');
-                        linkDatesToGrant([d], newId, 'reward');
-                        showToast(`${d} 변환 마일리지로 생성·연결했습니다.`);
-                      }}
-                      className="rounded-md bg-blue-600 px-2 py-1 font-bold text-white hover:bg-blue-700"
-                    >
-                      새 마일리지({formatShortDate(d)})로 연결
-                    </button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <label className="inline-flex items-center gap-1 text-[11px] text-slate-600">
+                        변환일
+                        <input
+                          type="date"
+                          aria-label={`${d} 마일리지 변환일`}
+                          value={conversionDates[d] ?? d}
+                          onChange={(e) =>
+                            setConversionDates((prev) => ({ ...prev, [d]: e.target.value }))
+                          }
+                          className="min-h-8 rounded-md border border-slate-300 px-1.5 text-[11px] text-slate-800"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const convDate = conversionDates[d] ?? d;
+                          const newId = addMileage(convDate, 'Predy 가져오기 연결');
+                          if (!newId) return;
+                          linkDatesToGrant([d], newId, 'reward');
+                          showToast(`${formatShortDate(convDate)} 변환 마일리지로 생성·연결했습니다.`);
+                        }}
+                        className="rounded-md bg-blue-600 px-2 py-1 font-bold text-white hover:bg-blue-700"
+                      >
+                        새 마일리지 연결
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}

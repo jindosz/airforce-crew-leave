@@ -116,7 +116,10 @@ export function OnboardingModal({ onRequestImport }: Props) {
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setCohortMode('preset')}
+                onClick={() => {
+                  setCohortMode('preset');
+                  handleCohortChange(cohort);
+                }}
                 className={`min-h-11 rounded-xl border text-sm font-semibold transition-colors ${
                   cohortMode === 'preset'
                     ? 'border-blue-600 bg-blue-50 text-blue-700'

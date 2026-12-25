@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Download, ImagePlus, RotateCcw, Smartphone, Upload } from 'lucide-react';
 import { COHORT_PRESETS, getCohortPreset } from '../domain/cohorts';
-import { isValidYearMonth } from '../domain/date';
+import { isValidISODate, isValidYearMonth } from '../domain/date';
 import { downloadBackupFile } from '../storage/backup';
 import { parseAndValidateBackupJson } from '../storage/schema';
 import { usePlannerStore } from '../state/usePlannerStore';
@@ -17,8 +17,24 @@ export function SettingsPanel({ onOpenImport }: Props) {
   const [crewStartMonth, setCrewStartMonth] = useState(state.profile.crewStartMonth ?? '');
   const [enlistmentDate, setEnlistmentDate] = useState(state.profile.enlistmentDate);
   const [graduationDate, setGraduationDate] = useState(state.profile.graduationDate);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+
+  // Resync local form fields whenever profile changes externally (reset, undo, backup restore, import)
+  useEffect(() => {
+    setName(state.profile.name);
+    setCrewStartMonth(state.profile.crewStartMonth ?? '');
+    setEnlistmentDate(state.profile.enlistmentDate);
+    setGraduationDate(state.profile.graduationDate);
+    setProfileError(null);
+  }, [
+    state.profile.name,
+    state.profile.cohort,
+    state.profile.enlistmentDate,
+    state.profile.graduationDate,
+    state.profile.crewStartMonth,
+  ]);
 
   const handleCohortChange = (val: string) => {
     if (val === 'manual') {
@@ -28,6 +44,7 @@ export function SettingsPanel({ onOpenImport }: Props) {
     const c = Number(val);
     const p = getCohortPreset(c);
     if (p) {
+      setProfileError(null);
       setEnlistmentDate(p.enlistmentDate);
       setGraduationDate(p.graduationDate);
       updateProfile({
@@ -39,12 +56,34 @@ export function SettingsPanel({ onOpenImport }: Props) {
   };
 
   const handleSaveProfile = () => {
-    if (crewStartMonth && !isValidYearMonth(crewStartMonth)) {
-      showToast('첫 크루 위로 월 형식을 확인해 주세요.');
+    if (!isValidISODate(enlistmentDate)) {
+      setProfileError('입대일을 올바르게 입력해 주세요.');
       return;
     }
+    if (!isValidISODate(graduationDate)) {
+      setProfileError('훈련단 수료일을 올바르게 입력해 주세요.');
+      return;
+    }
+    if (graduationDate < enlistmentDate) {
+      setProfileError('훈련단 수료일은 입대일 이후여야 합니다.');
+      return;
+    }
+    if (crewStartMonth && !isValidYearMonth(crewStartMonth)) {
+      setProfileError('첫 크루 위로 월 형식을 확인해 주세요.');
+      return;
+    }
+
+    // Clear preset cohort link if user diverged from preset dates
+    const currentPreset = state.profile.cohort !== null ? getCohortPreset(state.profile.cohort) : undefined;
+    const matchesPreset =
+      currentPreset &&
+      currentPreset.enlistmentDate === enlistmentDate &&
+      currentPreset.graduationDate === graduationDate;
+
+    setProfileError(null);
     updateProfile({
       name: name.trim(),
+      cohort: matchesPreset ? state.profile.cohort : null,
       enlistmentDate,
       graduationDate,
       crewStartMonth: crewStartMonth ? crewStartMonth : null,
@@ -62,10 +101,6 @@ export function SettingsPanel({ onOpenImport }: Props) {
         setBackupError(parsed.error);
       } else {
         restoreFromBackup(parsed.state);
-        setName(parsed.state.profile.name);
-        setEnlistmentDate(parsed.state.profile.enlistmentDate);
-        setGraduationDate(parsed.state.profile.graduationDate);
-        setCrewStartMonth(parsed.state.profile.crewStartMonth ?? '');
       }
     } catch {
       setBackupError('백업 파일을 읽을 수 없습니다.');
@@ -121,6 +156,7 @@ export function SettingsPanel({ onOpenImport }: Props) {
             <input
               id="set-enlist"
               type="date"
+              required
               value={enlistmentDate}
               onChange={(e) => setEnlistmentDate(e.target.value)}
               className="w-full min-h-10 rounded-xl border border-slate-300 px-3 text-sm"
@@ -133,6 +169,7 @@ export function SettingsPanel({ onOpenImport }: Props) {
             <input
               id="set-grad"
               type="date"
+              required
               value={graduationDate}
               onChange={(e) => setGraduationDate(e.target.value)}
               className="w-full min-h-10 rounded-xl border border-slate-300 px-3 text-sm"
@@ -155,6 +192,12 @@ export function SettingsPanel({ onOpenImport }: Props) {
             예: 2026-06 입력 시 6월 크루위로(7/1 출영 ~ 8/31)부터 전역 전월까지 매달 1일씩 자동 생성
           </p>
         </div>
+
+        {profileError && (
+          <p className="rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-700" role="alert">
+            {profileError}
+          </p>
+        )}
 
         <button
           type="button"

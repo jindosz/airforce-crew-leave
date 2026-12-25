@@ -1,4 +1,12 @@
-import { addDays, addMonthsToYearMonth, daysInMonth, diffDays, getDayOfWeek } from '../domain/date';
+import {
+  addDays,
+  addMonthsToYearMonth,
+  daysInMonth,
+  diffDays,
+  getDayOfWeek,
+  listMonthsBetween,
+  toYearMonth,
+} from '../domain/date';
 import type { DayEntry, ISODate, LeaveCategory, YearMonth } from '../domain/types';
 import {
   classifyColor,
@@ -32,9 +40,14 @@ export interface PredyParseResult {
   calibratedPalette: boolean;
   palette: Record<LeaveCategory, RGB>;
   detectedMonths: number;
+  expectedMonthCount: number;
+  monthCountMatch: boolean;
+  missingMonthSlots: number[];
+  hasDigitEvidence: boolean;
   uncertainDays: UncertainDay[];
   autoLinkedPerformanceCount: number;
   weekdayCheckOk: boolean;
+  hasAlignmentWarning: boolean;
   warnings: string[];
 }
 
@@ -177,8 +190,11 @@ function groupIndices(indices: number[], maxGap = 5): number[] {
 }
 
 interface DetectedBox {
+  bandIndex: number;
   x0: number;
   x1: number;
+  centerX: number;
+  colSlot: number;
   hlines: number[];
 }
 
@@ -273,6 +289,7 @@ function detectColumnBoxesInBand(
   img: ImageDataLike,
   y0: number,
   y1: number,
+  bandIndex: number,
 ): DetectedBox[] {
   const bandH = y1 - y0;
   const colHits: number[] = [];
@@ -311,7 +328,14 @@ function detectColumnBoxesInBand(
         0.5,
       );
       if (firstCellH.length >= 8) {
-        boxes.push({ x0: candX0, x1: candX1, hlines: normalizeTo14HorizontalLines(rawHlines) });
+        boxes.push({
+          bandIndex,
+          x0: candX0,
+          x1: candX1,
+          centerX: (candX0 + candX1) / 2,
+          colSlot: 0,
+          hlines: normalizeTo14HorizontalLines(rawHlines),
+        });
         i += 8;
         continue;
       }
@@ -320,6 +344,75 @@ function detectColumnBoxesInBand(
   }
 
   return boxes;
+}
+
+function assignGridColumnSlots(boxes: DetectedBox[]): number {
+  if (boxes.length === 0) return 0;
+  const widths = boxes.map((b) => b.x1 - b.x0).sort((a, b) => a - b);
+  const medianW = widths[Math.floor(widths.length / 2)];
+  const centers = boxes.map((b) => b.centerX).sort((a, b) => a - b);
+  const colCenters: number[] = [];
+  for (const cx of centers) {
+    const existing = colCenters.find((c) => Math.abs(c - cx) < medianW * 0.45);
+    if (!existing) colCenters.push(cx);
+  }
+  colCenters.sort((a, b) => a - b);
+
+  for (const box of boxes) {
+    let bestCol = 0;
+    let bestDist = Infinity;
+    for (let c = 0; c < colCenters.length; c += 1) {
+      const d = Math.abs(box.centerX - colCenters[c]);
+      if (d < bestDist) {
+        bestDist = d;
+        bestCol = c;
+      }
+    }
+    box.colSlot = bestCol;
+  }
+  return colCenters.length;
+}
+
+function checkMonthWeek0Digits(
+  img: ImageDataLike,
+  box: DetectedBox,
+  firstDow: number,
+): { hasAnyInk: boolean; matches: boolean } {
+  if (box.hlines.length < 3) return { hasAnyInk: false, matches: true };
+  const ny0 = box.hlines[1];
+  const ny1 = box.hlines[2];
+  const cellW = (box.x1 - box.x0) / 7;
+  const colInk: boolean[] = [];
+
+  for (let col = 0; col < 7; col += 1) {
+    const sx = Math.floor(box.x0 + col * cellW) + 3;
+    const ex = Math.ceil(box.x0 + (col + 1) * cellW) - 3;
+    const sy = Math.floor(ny0) + 3;
+    const ey = Math.ceil(ny1) - 3;
+    let inkPixels = 0;
+    for (let y = sy; y < ey; y += 1) {
+      for (let x = sx; x < ex; x += 1) {
+        const px = getPixel(img, x, y);
+        // Dark or strongly colored digit ink (Sunday red, Saturday orange/blue, weekday dark)
+        if (luminance(px) < 190 || chroma(px) > 50) {
+          inkPixels += 1;
+        }
+      }
+    }
+    colInk.push(inkPixels >= 4);
+  }
+
+  const hasAnyInk = colInk.some(Boolean);
+  if (!hasAnyInk) return { hasAnyInk: false, matches: true };
+
+  // Leading empty cells before firstDow must have NO digit ink; cells >= firstDow must have ink
+  for (let col = 0; col < 7; col += 1) {
+    const expectedFilled = col >= firstDow;
+    if (colInk[col] !== expectedFilled) {
+      return { hasAnyInk: true, matches: false };
+    }
+  }
+  return { hasAnyInk: true, matches: true };
 }
 
 function sampleBadgeRgb(
@@ -392,12 +485,22 @@ export function parsePredyImageData(
     warnings.push('하단 범례 자동 보정에 실패해 Predy 기본 색상표를 사용했습니다. 미리보기에서 결과를 확인해 주세요.');
   }
 
+  const expectedMonths = listMonthsBetween(
+    options.startYearMonth,
+    toYearMonth(options.dischargeDate),
+  );
+  const expectedMonthCount = expectedMonths.length;
+
   const bands = detectMonthRowBands(img);
   const allBoxes: DetectedBox[] = [];
-  for (const [y0, y1] of bands) {
-    const rowBoxes = detectColumnBoxesInBand(img, y0, y1);
+  for (let bandIdx = 0; bandIdx < bands.length; bandIdx += 1) {
+    const [y0, y1] = bands[bandIdx];
+    const rowBoxes = detectColumnBoxesInBand(img, y0, y1, bandIdx);
     for (const b of rowBoxes) allBoxes.push(b);
   }
+
+  const colCount = assignGridColumnSlots(allBoxes);
+  const gridCols = Math.max(6, colCount);
 
   const countsByCategory: Record<LeaveCategory, number> = {
     annual_pfc: 0,
@@ -423,31 +526,55 @@ export function parsePredyImageData(
       calibratedPalette: calibrated,
       palette,
       detectedMonths: 0,
+      expectedMonthCount,
+      monthCountMatch: false,
+      missingMonthSlots: expectedMonths.map((_, i) => i),
+      hasDigitEvidence: false,
       uncertainDays,
       autoLinkedPerformanceCount: 0,
       weekdayCheckOk: false,
+      hasAlignmentWarning: true,
       warnings,
     };
   }
 
-  let weekdayCheckOk = true;
-  for (let mIdx = 0; mIdx < allBoxes.length; mIdx += 1) {
-    const box = allBoxes[mIdx];
-    const ym = addMonthsToYearMonth(options.startYearMonth, mIdx);
+  const boxBySlot = new Map<number, DetectedBox>();
+  for (const box of allBoxes) {
+    const slot = box.bandIndex * gridCols + box.colSlot;
+    boxBySlot.set(slot, box);
+  }
+
+  const missingMonthSlots: number[] = [];
+  for (let slot = 0; slot < expectedMonthCount; slot += 1) {
+    if (!boxBySlot.has(slot)) missingMonthSlots.push(slot);
+  }
+
+  const monthCountMatch = allBoxes.length === expectedMonthCount && missingMonthSlots.length === 0;
+  if (!monthCountMatch) {
+    warnings.push(
+      `감지된 달 수(${allBoxes.length}개월)가 예상 복무 개월 수(${expectedMonthCount}개월)와 다릅니다. 입대월/기수를 확인하세요.`,
+    );
+  }
+
+  let hasDigitEvidence = false;
+  let digitMismatchCount = 0;
+
+  for (const [slot, box] of Array.from(boxBySlot.entries()).sort((a, b) => a[0] - b[0])) {
+    const ym = addMonthsToYearMonth(options.startYearMonth, slot);
     const [yStr, mStr] = ym.split('-');
     const year = Number(yStr);
     const month = Number(mStr);
     const dim = daysInMonth(year, month);
     const firstDow = getDayOfWeek(`${ym}-01`);
 
-    // Need 1 weekday row + 6 * 2 rows => 14 horizontal lines (accept 13..15 and clamp)
+    const digitCheck = checkMonthWeek0Digits(img, box, firstDow);
+    if (digitCheck.hasAnyInk) {
+      hasDigitEvidence = true;
+      if (!digitCheck.matches) digitMismatchCount += 1;
+    }
+
     const hlines = box.hlines;
     const cellW = (box.x1 - box.x0) / 7;
-
-    // Cross-check: expect 14 horizontal lines for a full 6-week Predy month grid
-    if (hlines.length < 14) {
-      weekdayCheckOk = false;
-    }
 
     for (let day = 1; day <= dim; day += 1) {
       const offset = firstDow + day - 1;
@@ -528,15 +655,28 @@ export function parsePredyImageData(
     }
   }
 
+  const weekdayCheckOk = digitMismatchCount === 0;
+  if (!weekdayCheckOk) {
+    warnings.push(
+      `요일 정렬 불일치 ${digitMismatchCount}개월 감지: 선택한 기수/입대월이 이미지와 다를 수 있습니다.`,
+    );
+  }
+  const hasAlignmentWarning = !monthCountMatch || !weekdayCheckOk;
+
   return {
     entries,
     countsByCategory,
     calibratedPalette: calibrated,
     palette,
     detectedMonths: allBoxes.length,
+    expectedMonthCount,
+    monthCountMatch,
+    missingMonthSlots,
+    hasDigitEvidence,
     uncertainDays,
     autoLinkedPerformanceCount,
     weekdayCheckOk,
+    hasAlignmentWarning,
     warnings,
   };
 }

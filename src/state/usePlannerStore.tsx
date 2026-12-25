@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { addDays, getTodayKST, toYearMonth } from '../domain/date';
+import { addDays, getTodayKST, isValidISODate, isValidYearMonth, toYearMonth } from '../domain/date';
 import { getServiceStats } from '../domain/service';
 import { validatePlan } from '../domain/validate';
 import type {
@@ -17,7 +17,7 @@ import type {
 import {
   clearAllStoredState,
   hasUndoSnapshot,
-  loadLatestState,
+  loadLatestStateResult,
   persistState,
   popUndoSnapshot,
   pushUndoSnapshot,
@@ -31,9 +31,15 @@ export interface ActiveBrush {
   label: string;
 }
 
+export interface CorruptedBackupInfo {
+  rawText: string;
+  error: string;
+}
+
 interface PlannerContextValue {
   hydrated: boolean;
   needsOnboarding: boolean;
+  corruptedBackup: CorruptedBackupInfo | null;
   state: PlannerState;
   todayKST: ISODate;
   referenceDate: ISODate;
@@ -55,7 +61,7 @@ interface PlannerContextValue {
   showToast: (msg: string) => void;
 
   completeOnboarding: (profile: Profile, openImportAfter?: boolean) => void;
-  updateProfile: (patch: Partial<Profile>) => void;
+  updateProfile: (patch: Partial<Profile>) => boolean;
   setDayEntry: (date: ISODate, category: LeaveCategory, grantId?: string, note?: string) => void;
   setMultipleDayEntries: (entries: DayEntry[], saveUndo?: boolean) => void;
   removeDayEntry: (date: ISODate) => void;
@@ -95,6 +101,7 @@ interface PlannerContextValue {
   restoreFromBackup: (backupState: PlannerState) => void;
   undoLastAction: () => void;
   resetAllData: () => Promise<void>;
+  dismissCorruptedAndReset: () => Promise<void>;
   dismissOnboardingFlag: boolean;
   setDismissOnboardingFlag: (v: boolean) => void;
 }
@@ -108,14 +115,24 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
+function msUntilNextKSTMidnight(): number {
+  const now = new Date();
+  const kstOffsetMs = 9 * 60 * 60 * 1000;
+  const kstNow = now.getTime() + kstOffsetMs;
+  const dayMs = 24 * 60 * 60 * 1000;
+  const nextMidnight = (Math.floor(kstNow / dayMs) + 1) * dayMs;
+  return Math.max(1000, nextMidnight - kstNow + 500);
+}
+
 export function PlannerProvider({ children }: { children: React.ReactNode }) {
-  const todayKST = useMemo(() => getTodayKST(), []);
+  const [todayKST, setTodayKST] = useState<ISODate>(() => getTodayKST());
   const [hydrated, setHydrated] = useState(false);
   const [needsOnboarding, setNeedsOnboarding] = useState(false);
+  const [corruptedBackup, setCorruptedBackup] = useState<CorruptedBackupInfo | null>(null);
   const [dismissOnboardingFlag, setDismissOnboardingFlag] = useState(false);
   const [state, setState] = useState<PlannerState>(() => createDefaultState());
-  const [selectedDate, setSelectedDate] = useState<ISODate>(todayKST);
-  const [visibleMonth, setVisibleMonth] = useState<YearMonth>(toYearMonth(todayKST));
+  const [selectedDate, setSelectedDate] = useState<ISODate>(() => getTodayKST());
+  const [visibleMonth, setVisibleMonth] = useState<YearMonth>(() => toYearMonth(getTodayKST()));
   const [simulatedRefDate, setSimulatedRefDate] = useState<ISODate | null>(null);
   const [activeBrush, setActiveBrush] = useState<ActiveBrush | null>(null);
   const [canUndo, setCanUndo] = useState(false);
@@ -130,7 +147,7 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
       toastTimerRef.current = null;
-    }, 3200);
+    }, 3600);
   }, []);
 
   const clearToast = useCallback(() => {
@@ -141,21 +158,59 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // Refresh todayKST on PWA resume, window focus, and KST midnight without re-hydrating
+  useEffect(() => {
+    const syncToday = () => {
+      const next = getTodayKST();
+      setTodayKST((prev) => (prev === next ? prev : next));
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') syncToday();
+    };
+
+    let timerId: number;
+    const scheduleMidnightTick = () => {
+      timerId = window.setTimeout(() => {
+        syncToday();
+        scheduleMidnightTick();
+      }, msUntilNextKSTMidnight());
+    };
+    scheduleMidnightTick();
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pageshow', syncToday);
+    window.addEventListener('focus', syncToday);
+    return () => {
+      window.clearTimeout(timerId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pageshow', syncToday);
+      window.removeEventListener('focus', syncToday);
+    };
+  }, []);
+
+  // Hydrate once on mount (never re-run on todayKST changes)
   useEffect(() => {
     let active = true;
+    const initialToday = getTodayKST();
     (async () => {
       requestPersistentStorage().catch(() => {});
-      const loaded = await loadLatestState();
+      const result = await loadLatestStateResult();
       if (!active) return;
-      if (loaded) {
-        setState(loaded);
+      if (result.status === 'ok') {
+        setState(result.state);
         setNeedsOnboarding(false);
-        const startYM = toYearMonth(loaded.profile.enlistmentDate);
-        const currYM = toYearMonth(todayKST);
+        const startYM = toYearMonth(result.state.profile.enlistmentDate);
+        const currYM = toYearMonth(initialToday);
         setVisibleMonth(currYM >= startYM ? currYM : startYM);
         setSelectedDate(
-          todayKST >= loaded.profile.enlistmentDate ? todayKST : loaded.profile.enlistmentDate,
+          initialToday >= result.state.profile.enlistmentDate
+            ? initialToday
+            : result.state.profile.enlistmentDate,
         );
+      } else if (result.status === 'corrupted') {
+        setCorruptedBackup({ rawText: result.rawText, error: result.error });
+        setNeedsOnboarding(false);
       } else {
         setNeedsOnboarding(true);
       }
@@ -164,12 +219,24 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [todayKST]);
+  }, []);
+
+  const persistWithWarning = useCallback(
+    (next: PlannerState) => {
+      void persistState(next).then((ok) => {
+        if (!ok) {
+          showToast('저장 공간이 부족하거나 차단되어 기기에 저장하지 못했습니다. JSON 백업을 권장합니다.');
+        }
+      });
+    },
+    [showToast],
+  );
 
   const commitState = useCallback(
     (updater: (prev: PlannerState) => PlannerState, options?: { saveUndo?: boolean }) => {
+      const saveUndo = options?.saveUndo ?? true;
       setState((prev) => {
-        if (options?.saveUndo) {
+        if (saveUndo && prev.revision > 0) {
           pushUndoSnapshot(prev);
           setCanUndo(true);
         }
@@ -179,11 +246,11 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
           revision: prev.revision + 1,
           updatedAt: new Date().toISOString(),
         };
-        void persistState(next);
+        persistWithWarning(next);
         return next;
       });
     },
-    [],
+    [persistWithWarning],
   );
 
   const referenceDate = simulatedRefDate ?? todayKST;
@@ -210,10 +277,21 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
 
   const completeOnboarding = useCallback(
     (profile: Profile, openImportAfter = false) => {
-      commitState((prev) => ({
-        ...prev,
-        profile,
-      }));
+      if (!isValidISODate(profile.enlistmentDate) || !isValidISODate(profile.graduationDate)) {
+        showToast('입대일과 수료일을 올바르게 입력해 주세요.');
+        return;
+      }
+      if (profile.graduationDate < profile.enlistmentDate) {
+        showToast('훈련단 수료일은 입대일 이후여야 합니다.');
+        return;
+      }
+      commitState(
+        (prev) => ({
+          ...prev,
+          profile,
+        }),
+        { saveUndo: false },
+      );
       setNeedsOnboarding(false);
       setDismissOnboardingFlag(openImportAfter);
       const target =
@@ -226,24 +304,51 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateProfile = useCallback(
-    (patch: Partial<Profile>) => {
+    (patch: Partial<Profile>): boolean => {
+      const mergedEnlist = patch.enlistmentDate ?? state.profile.enlistmentDate;
+      const mergedGrad = patch.graduationDate ?? state.profile.graduationDate;
+      const mergedCrew =
+        patch.crewStartMonth !== undefined ? patch.crewStartMonth : state.profile.crewStartMonth;
+
+      if (!isValidISODate(mergedEnlist)) {
+        showToast('입대일을 올바르게 입력해 주세요.');
+        return false;
+      }
+      if (!isValidISODate(mergedGrad)) {
+        showToast('훈련단 수료일을 올바르게 입력해 주세요.');
+        return false;
+      }
+      if (mergedGrad < mergedEnlist) {
+        showToast('훈련단 수료일은 입대일 이후여야 합니다.');
+        return false;
+      }
+      if (mergedCrew !== null && !isValidYearMonth(mergedCrew)) {
+        showToast('첫 크루 위로 시작 월을 올바르게 선택해 주세요.');
+        return false;
+      }
+
       commitState((prev) => ({
         ...prev,
         profile: {
           ...prev.profile,
           ...patch,
+          enlistmentDate: mergedEnlist,
+          graduationDate: mergedGrad,
+          crewStartMonth: mergedCrew,
           annualQuotas: patch.annualQuotas
             ? { ...prev.profile.annualQuotas, ...patch.annualQuotas }
             : prev.profile.annualQuotas,
         },
       }));
       showToast('프로필을 업데이트했습니다.');
+      return true;
     },
-    [commitState, showToast],
+    [commitState, showToast, state.profile.crewStartMonth, state.profile.enlistmentDate, state.profile.graduationDate],
   );
 
   const setDayEntry = useCallback(
     (date: ISODate, category: LeaveCategory, grantId?: string, note?: string) => {
+      if (!isValidISODate(date)) return;
       commitState((prev) => ({
         ...prev,
         dayEntries: {
@@ -256,11 +361,12 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
   );
 
   const setMultipleDayEntries = useCallback(
-    (entries: DayEntry[], saveUndo = false) => {
+    (entries: DayEntry[], saveUndo = true) => {
       commitState(
         (prev) => {
           const nextEntries = { ...prev.dayEntries };
           for (const e of entries) {
+            if (!isValidISODate(e.date)) continue;
             nextEntries[e.date] = e;
           }
           return { ...prev, dayEntries: nextEntries };
@@ -274,6 +380,7 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
   const removeDayEntry = useCallback(
     (date: ISODate) => {
       commitState((prev) => {
+        if (!prev.dayEntries[date]) return prev;
         const nextEntries = { ...prev.dayEntries };
         delete nextEntries[date];
         return { ...prev, dayEntries: nextEntries };
@@ -284,23 +391,20 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
 
   const paintPerformanceTriple = useCallback(
     (startDate: ISODate, grantId: string) => {
+      if (!isValidISODate(startDate)) return;
       const triple: ISODate[] = [startDate, addDays(startDate, 1), addDays(startDate, 2)];
-      commitState(
-        (prev) => {
-          const nextEntries = { ...prev.dayEntries };
-          // Remove previous assignment for the same performance grant so it moves cleanly
-          for (const [k, v] of Object.entries(nextEntries)) {
-            if (v.grantId === grantId) {
-              delete nextEntries[k];
-            }
+      commitState((prev) => {
+        const nextEntries = { ...prev.dayEntries };
+        for (const [k, v] of Object.entries(nextEntries)) {
+          if (v.grantId === grantId) {
+            delete nextEntries[k];
           }
-          for (const d of triple) {
-            nextEntries[d] = { date: d, category: 'performance', grantId };
-          }
-          return { ...prev, dayEntries: nextEntries };
-        },
-        { saveUndo: true },
-      );
+        }
+        for (const d of triple) {
+          nextEntries[d] = { date: d, category: 'performance', grantId };
+        }
+        return { ...prev, dayEntries: nextEntries };
+      });
       showToast(`${startDate}부터 3일 연속 성과제를 배치했습니다.`);
     },
     [commitState, showToast],
@@ -314,10 +418,9 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
           entries.push({ date: d, category: alloc.category, grantId: alloc.grantId });
         }
       }
+      if (entries.length === 0) return;
       setMultipleDayEntries(entries, true);
-      if (entries.length > 0) {
-        jumpToDate(entries[0].date);
-      }
+      jumpToDate(entries[0].date);
       showToast(`출타 ${entries.length}일을 자동 조합으로 등록했습니다.`);
     },
     [jumpToDate, setMultipleDayEntries, showToast],
@@ -325,6 +428,10 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
 
   const addMileage = useCallback(
     (convertedDate: ISODate, memo?: string) => {
+      if (!isValidISODate(convertedDate)) {
+        showToast('올바른 변환일자를 선택해 주세요.');
+        return '';
+      }
       const id = makeId('m');
       commitState((prev) => ({
         ...prev,
@@ -342,13 +449,10 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
   const deleteMileage = useCallback(
     (mileageId: string) => {
       const rawId = mileageId.replace(/^mileage:/, '');
-      commitState(
-        (prev) => ({
-          ...prev,
-          mileages: prev.mileages.filter((m) => m.id !== rawId),
-        }),
-        { saveUndo: true },
-      );
+      commitState((prev) => ({
+        ...prev,
+        mileages: prev.mileages.filter((m) => m.id !== rawId),
+      }));
       showToast('마일리지 기록을 삭제했습니다. 연결된 날짜는 경고 탭에서 확인하세요.');
     },
     [commitState, showToast],
@@ -373,8 +477,8 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
             title: input.title.trim() || '기타 휴가',
             category: input.category,
             totalDays: Math.max(1, Math.floor(input.totalDays)),
-            usableFrom: input.usableFrom || undefined,
-            expiresOn: input.expiresOn || undefined,
+            usableFrom: input.usableFrom && isValidISODate(input.usableFrom) ? input.usableFrom : undefined,
+            expiresOn: input.expiresOn && isValidISODate(input.expiresOn) ? input.expiresOn : undefined,
             memo: input.memo?.trim() || undefined,
             createdAt: new Date().toISOString(),
           },
@@ -411,13 +515,10 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
   const deleteCustomGrant = useCallback(
     (id: string) => {
       const rawId = id.replace(/^custom:/, '');
-      commitState(
-        (prev) => ({
-          ...prev,
-          customGrants: prev.customGrants.filter((g) => g.id !== rawId),
-        }),
-        { saveUndo: true },
-      );
+      commitState((prev) => ({
+        ...prev,
+        customGrants: prev.customGrants.filter((g) => g.id !== rawId),
+      }));
       showToast('기타 휴가를 삭제했습니다.');
     },
     [commitState, showToast],
@@ -425,21 +526,19 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
 
   const linkDatesToGrant = useCallback(
     (dates: ISODate[], grantId: string, category: LeaveCategory) => {
-      commitState(
-        (prev) => {
-          const nextEntries = { ...prev.dayEntries };
-          for (const d of dates) {
-            nextEntries[d] = {
-              ...(nextEntries[d] ?? { date: d, category }),
-              date: d,
-              category,
-              grantId,
-            };
-          }
-          return { ...prev, dayEntries: nextEntries };
-        },
-        { saveUndo: true },
-      );
+      if (!grantId) return;
+      commitState((prev) => {
+        const nextEntries = { ...prev.dayEntries };
+        for (const d of dates) {
+          nextEntries[d] = {
+            ...(nextEntries[d] ?? { date: d, category }),
+            date: d,
+            category,
+            grantId,
+          };
+        }
+        return { ...prev, dayEntries: nextEntries };
+      });
       showToast(`${dates.length}일을 선택한 휴가 항목에 연결했습니다.`);
     },
     [commitState, showToast],
@@ -451,17 +550,32 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
       mode: 'merge' | 'overwrite',
       profilePatch?: Partial<Profile>,
     ) => {
-      commitState(
-        (prev) => ({
+      commitState((prev) => {
+        let nextDayEntries: Record<ISODate, DayEntry>;
+        if (mode === 'overwrite') {
+          nextDayEntries = { ...entries };
+        } else {
+          // Preserve existing grantId and note when the imported category matches
+          nextDayEntries = { ...prev.dayEntries };
+          for (const [date, incoming] of Object.entries(entries)) {
+            const existing = prev.dayEntries[date];
+            if (existing && existing.category === incoming.category) {
+              nextDayEntries[date] = {
+                ...incoming,
+                grantId: incoming.grantId ?? existing.grantId,
+                note: existing.note,
+              };
+            } else {
+              nextDayEntries[date] = incoming;
+            }
+          }
+        }
+        return {
           ...prev,
           profile: profilePatch ? { ...prev.profile, ...profilePatch } : prev.profile,
-          dayEntries:
-            mode === 'overwrite'
-              ? { ...entries }
-              : { ...prev.dayEntries, ...entries },
-        }),
-        { saveUndo: true },
-      );
+          dayEntries: nextDayEntries,
+        };
+      });
       setNeedsOnboarding(false);
       const dates = Object.keys(entries).sort();
       if (dates.length > 0) {
@@ -474,8 +588,9 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
 
   const restoreFromBackup = useCallback(
     (backupState: PlannerState) => {
-      commitState(() => backupState, { saveUndo: true });
+      commitState(() => backupState);
       setNeedsOnboarding(false);
+      setCorruptedBackup(null);
       showToast('백업 파일을 복원했습니다.');
     },
     [commitState, showToast],
@@ -491,11 +606,11 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
         revision: curr.revision + 1,
         updatedAt: new Date().toISOString(),
       };
-      void persistState(next);
+      persistWithWarning(next);
       return next;
     });
     showToast('직전 변경을 되돌렸습니다.');
-  }, [showToast]);
+  }, [persistWithWarning, showToast]);
 
   const resetAllData = useCallback(async () => {
     await clearAllStoredState();
@@ -503,13 +618,19 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
     setCanUndo(false);
     setSimulatedRefDate(null);
     setActiveBrush(null);
+    setCorruptedBackup(null);
     setNeedsOnboarding(true);
     showToast('모든 데이터를 초기화했습니다.');
   }, [showToast]);
 
+  const dismissCorruptedAndReset = useCallback(async () => {
+    await resetAllData();
+  }, [resetAllData]);
+
   const value: PlannerContextValue = {
     hydrated,
     needsOnboarding,
+    corruptedBackup,
     state,
     todayKST,
     referenceDate,
@@ -545,6 +666,7 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
     restoreFromBackup,
     undoLastAction,
     resetAllData,
+    dismissCorruptedAndReset,
     dismissOnboardingFlag,
     setDismissOnboardingFlag,
   };

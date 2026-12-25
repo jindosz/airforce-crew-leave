@@ -244,7 +244,7 @@ export async function exportSchedulePng(
   state: PlannerState,
   validation: ValidationResult,
   referenceDate: string,
-): Promise<{ mode: 'shared' | 'downloaded' | 'fallback'; dataUrl: string }> {
+): Promise<{ mode: 'shared' | 'canceled' | 'downloaded' | 'fallback'; dataUrl: string }> {
   const canvas = renderPredyCanvas(state, validation, referenceDate);
   const dataUrl = canvas.toDataURL('image/png');
   const safeName = state.profile.name.trim() || `${state.profile.cohort ?? 'custom'}기`;
@@ -257,8 +257,11 @@ export async function exportSchedulePng(
       try {
         await navigator.share({ files: [file], title: '공군 크루제 휴가 계획표' });
         return { mode: 'shared', dataUrl };
-      } catch {
-        // User canceled share or unsupported; fall through to download/preview
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return { mode: 'canceled', dataUrl };
+        }
+        // Unsupported/failed share; fall through to download/preview
       }
     }
   }

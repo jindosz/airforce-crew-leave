@@ -43,6 +43,7 @@ export function allocateDayEntries(
 
   const resolvedDays: Record<ISODate, ResolvedDayEntry> = {};
   const unlinkedPerformance: ISODate[] = [];
+  const unlinkedPerformanceDates: ISODate[] = [];
   const unlinkedRewardDates: ISODate[] = [];
   const unlinkedConsolationDates: ISODate[] = [];
   const orphanLinks: { date: ISODate; grantId: string; category: LeaveCategory }[] = [];
@@ -166,6 +167,10 @@ export function allocateDayEntries(
             suggested: true,
           };
         }
+      } else {
+        for (const d of chunk) {
+          unlinkedPerformanceDates.push(d);
+        }
       }
     }
   }
@@ -177,15 +182,25 @@ export function allocateDayEntries(
   return {
     resolvedDays,
     grantAssignments,
+    unlinkedPerformanceDates: sortDatesAsc(unlinkedPerformanceDates),
     unlinkedRewardDates,
     unlinkedConsolationDates,
     orphanLinks,
   };
 }
 
+export function findOccupiedDatesInRange(
+  startDate: ISODate,
+  endDate: ISODate,
+  existingEntries: Record<ISODate, DayEntry>,
+): ISODate[] {
+  return listDatesInRange(startDate, endDate).filter((d) => Boolean(existingEntries[d]));
+}
+
 /**
  * Recommends grant allocations for a new leave block [startDate, endDate]
  * in expiry priority order: performance (whole 3d) -> crew -> mileage -> custom (expiring) -> rank annual -> custom (no expiry) -> job.
+ * Existing entries in [startDate, endDate] are never overwritten.
  */
 export function recommendAllocationsForRange(
   startDate: ISODate,
@@ -193,8 +208,12 @@ export function recommendAllocationsForRange(
   grants: ComputedGrant[],
   summaries: GrantSummary[],
   schedule: ServiceSchedule,
+  existingEntries: Record<ISODate, DayEntry> = {},
 ): RecommendedAllocation[] {
-  const allDates = listDatesInRange(startDate, endDate);
+  const rawDates = listDatesInRange(startDate, endDate);
+  if (rawDates.length === 0) return [];
+  const occupied = new Set(rawDates.filter((d) => Boolean(existingEntries[d])));
+  const allDates = rawDates.filter((d) => !occupied.has(d));
   if (allDates.length === 0) return [];
 
   const summaryMap = new Map(summaries.map((s) => [s.grant.id, s]));
@@ -237,6 +256,8 @@ export function recommendAllocationsForRange(
     for (let i = 0; i <= allDates.length - 3; i += 1) {
       const triple = [allDates[i], allDates[i + 1], allDates[i + 2]];
       if (triple.some((d) => assigned.has(d))) continue;
+      // Ensure the 3 dates are genuinely calendar-consecutive (not separated by skipped occupied dates)
+      if (diffDays(triple[0], triple[1]) !== 1 || diffDays(triple[1], triple[2]) !== 1) continue;
       if (triple[0] >= g.usableFrom && triple[2] <= g.expiresOn) {
         for (const d of triple) addAlloc(g, d);
         break;

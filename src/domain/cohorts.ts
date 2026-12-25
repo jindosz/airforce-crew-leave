@@ -18,7 +18,7 @@ export const COHORT_PRESETS: CohortPreset[] = [
     cohort: 872,
     enlistmentDate: '2025-10-13',
     graduationDate: '2025-11-14',
-    confirmed: true,
+    confirmed: false,
     note: '추석 연휴 반영 확인 필요',
   },
   { cohort: 873, enlistmentDate: '2025-11-17', graduationDate: '2025-12-19', confirmed: true },

@@ -69,16 +69,20 @@ function drawSyntheticPredy(
       fillRect(img, x, box.tableTop, x + 1, tableBottom + 1, lineGray);
     }
 
-    // Draw entries on badge rows (with dark text stripes to verify text exclusion)
+    // Draw day-number ink in week 0..5 odd rows and leave entries on badge rows
     for (let day = 1; day <= dim; day += 1) {
       const iso = `${ym}-${String(day).padStart(2, '0')}`;
-      const cat = entries[iso];
-      if (!cat) continue;
       const offset = firstDow + day - 1;
       const week = Math.floor(offset / 7);
       const col = offset % 7;
       const cx0 = box.x + col * box.cellWidth + 2;
       const cx1 = box.x + (col + 1) * box.cellWidth - 1;
+      const ny0 = box.tableTop + box.weekdayHeaderHeight + week * 2 * rowH + 6;
+      const ny1 = ny0 + 10;
+      fillRect(img, cx0 + 12, ny0, cx0 + 22, ny1, [30, 30, 30]);
+
+      const cat = entries[iso];
+      if (!cat) continue;
       const by0 = box.tableTop + box.weekdayHeaderHeight + week * 2 * rowH + rowH + 2;
       const by1 = box.tableTop + box.weekdayHeaderHeight + (week + 1) * 2 * rowH - 1;
       fillRect(img, cx0, by0, cx1, by1, PREDY_DEFAULT_PALETTE[cat]);
@@ -135,6 +139,10 @@ describe('predy palette, layout, and offline parser', () => {
 
     expect(parsed.calibratedPalette).toBe(true);
     expect(parsed.detectedMonths).toBe(22);
+    expect(parsed.monthCountMatch).toBe(true);
+    expect(parsed.hasDigitEvidence).toBe(true);
+    expect(parsed.weekdayCheckOk).toBe(true);
+    expect(parsed.hasAlignmentWarning).toBe(false);
     expect(parsed.uncertainDays).toHaveLength(0);
 
     for (const [date, cat] of Object.entries(entries)) {
@@ -174,5 +182,17 @@ describe('predy palette, layout, and offline parser', () => {
 
     expect(parsed.entries['2026-12-20']?.category).toBe('off');
     expect(parsed.entries['2028-01-19']).toBeUndefined();
+  });
+
+  it('flags weekday mismatch and alignment warning when given wrong startYearMonth', () => {
+    const img = drawSyntheticPredy('2026-04', 22, {});
+    const parsed = parsePredyImageData(img, {
+      startYearMonth: '2026-05',
+      graduationDate: '2026-06-19',
+      dischargeDate: '2028-02-20',
+    });
+    expect(parsed.hasDigitEvidence).toBe(true);
+    expect(parsed.weekdayCheckOk).toBe(false);
+    expect(parsed.hasAlignmentWarning).toBe(true);
   });
 });

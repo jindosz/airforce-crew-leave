@@ -182,6 +182,7 @@ export interface LeaveWarning {
     | 'perf_window'
     | 'perf_quota'
     | 'perf_unassigned'
+    | 'perf_unmatched'
     | 'perf_short_window'
     | 'crew_expired'
     | 'crew_imminent'
@@ -222,6 +223,7 @@ export interface LeaveWarning {
 export interface AllocationResult {
   resolvedDays: Record<ISODate, ResolvedDayEntry>;
   grantAssignments: Record<string, ISODate[]>;
+  unlinkedPerformanceDates: ISODate[];
   unlinkedRewardDates: ISODate[];
   unlinkedConsolationDates: ISODate[];
   orphanLinks: { date: ISODate; grantId: string; category: LeaveCategory }[];
