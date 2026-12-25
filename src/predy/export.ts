@@ -182,11 +182,15 @@ export function renderPredyCanvas(
       const entry = state.dayEntries[iso];
       if (entry) {
         const meta = CATEGORY_META[entry.category];
+        const cellLabel =
+          entry.category === 'outing' && entry.grantId?.startsWith('visit:')
+            ? '면회'
+            : meta.shortLabel;
         ctx.fillStyle = meta.hex;
         ctx.fillRect(cx0 + 1, by0 + 1, box.cellWidth - 2, by1 - by0 - 2);
         ctx.fillStyle = meta.textHex;
         ctx.font = `700 11px ${FONT_FAMILY}`;
-        ctx.fillText(meta.shortLabel, cx0 + box.cellWidth / 2, (by0 + by1) / 2);
+        ctx.fillText(cellLabel, cx0 + box.cellWidth / 2, (by0 + by1) / 2);
       } else if (iso === schedule.enlistmentDate) {
         ctx.fillStyle = '#0F172A';
         ctx.font = `700 12px ${FONT_FAMILY}`;

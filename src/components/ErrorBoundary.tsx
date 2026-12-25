@@ -23,13 +23,13 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
-          <div className="w-full max-w-md rounded-2xl border border-red-200 bg-white p-6 text-center space-y-4">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-red-600">
+        <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-950 p-6">
+          <div className="w-full max-w-md rounded-2xl border border-red-200 dark:border-red-900 bg-white dark:bg-slate-900 p-6 text-center space-y-4">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-red-100 dark:bg-red-950/70 text-red-600 dark:text-red-400">
               <AlertTriangle className="h-6 w-6" aria-hidden="true" />
             </div>
-            <h1 className="text-lg font-bold text-slate-900">화면 오류가 발생했습니다</h1>
-            <p className="text-xs text-slate-600 break-words">{this.state.message}</p>
+            <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">화면 오류가 발생했습니다</h1>
+            <p className="text-xs text-slate-600 dark:text-slate-300 break-words">{this.state.message}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}

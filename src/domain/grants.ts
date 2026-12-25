@@ -3,11 +3,13 @@ import {
   addMonthsToYearMonth,
   diffDays,
   isValidYearMonth,
+  maxDate,
   minDate,
   monthEndDate,
   monthStartDate,
   toYearMonth,
 } from './date';
+import { hasWeekendOrHolidayInRange } from './holidays';
 import { getRankInfo, RANK_LABELS } from './service';
 import type {
   ComputedGrant,
@@ -115,6 +117,43 @@ export function buildGrants(
         crewMonth: currentYM,
       });
       currentYM = addMonthsToYearMonth(currentYM, 1);
+    }
+  }
+
+  // 4b. Family-visit outing (1 day every 3 months from user-selected visitOutingStartMonth)
+  if (profile.visitOutingStartMonth && isValidYearMonth(profile.visitOutingStartMonth)) {
+    const dischargeYM = toYearMonth(schedule.dischargeDate);
+    let currentYM = profile.visitOutingStartMonth;
+    let cycleIndex = 0;
+    let guard = 0;
+    while (currentYM <= dischargeYM && guard < 20) {
+      guard += 1;
+      const rawStart = monthStartDate(currentYM);
+      const rawEnd = monthEndDate(addMonthsToYearMonth(currentYM, 2));
+      const expiresOn = minDate(rawEnd, schedule.dischargeDate);
+      if (expiresOn >= schedule.enlistmentDate) {
+        const usableFrom = maxDate(rawStart, schedule.enlistmentDate);
+        if (usableFrom <= expiresOn) {
+          cycleIndex += 1;
+          const startM = Number(currentYM.slice(5, 7));
+          const endM = Number(expiresOn.slice(5, 7));
+          const monthSpanText = startM === endM ? `${startM}월` : `${startM}~${endM}월`;
+          const hasEligible = hasWeekendOrHolidayInRange(usableFrom, expiresOn);
+          grants.push({
+            id: `visit:${currentYM}`,
+            kind: 'visit_outing',
+            category: 'outing',
+            label: `면회외출 ${cycleIndex}차 (${monthSpanText})`,
+            totalDays: 1,
+            generatedOn: usableFrom,
+            usableFrom,
+            expiresOn,
+            cycleIndex,
+            unusableShortWindow: !hasEligible,
+          });
+        }
+      }
+      currentYM = addMonthsToYearMonth(currentYM, 3);
     }
   }
 

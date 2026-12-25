@@ -18,7 +18,14 @@ export type LeaveCategory =
 
 export type CustomGrantCategory = 'reward' | 'consolation' | 'petition' | 'official' | 'job';
 
-export type GrantKind = 'performance' | 'crew' | 'annual' | 'job' | 'mileage' | 'custom';
+export type GrantKind =
+  | 'performance'
+  | 'crew'
+  | 'annual'
+  | 'job'
+  | 'mileage'
+  | 'custom'
+  | 'visit_outing';
 
 export type WarningSeverity = 'error' | 'warning' | 'info';
 
@@ -46,6 +53,7 @@ export interface Profile {
   enlistmentDate: ISODate;
   graduationDate: ISODate;
   crewStartMonth: YearMonth | null;
+  visitOutingStartMonth: YearMonth | null;
   annualQuotas: {
     pfc: number;
     cpl: number;
@@ -212,7 +220,16 @@ export interface LeaveWarning {
     | 'orphan_grant'
     | 'unlinked_reward'
     | 'unlinked_consolation'
-    | 'crew_start_unset';
+    | 'crew_start_unset'
+    | 'visit_start_unset'
+    | 'visit_expired'
+    | 'visit_imminent'
+    | 'visit_window'
+    | 'visit_non_holiday'
+    | 'visit_quota'
+    | 'visit_unassigned'
+    | 'visit_short_window'
+    | 'outing_non_weekday';
   title: string;
   message: string;
   grantId?: string;
@@ -238,6 +255,7 @@ export interface ValidationResult {
   summaries: GrantSummary[];
   summaryMap: Record<string, GrantSummary>;
   warnings: LeaveWarning[];
+  weekendPlainOutingDates: ISODate[];
   counts: { error: number; warning: number; info: number };
 }
 

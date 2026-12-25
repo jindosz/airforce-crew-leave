@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import {
   AlertCircle,
   ChevronLeft,
@@ -15,10 +15,14 @@ import {
   listMonthsBetween,
   toYearMonth,
 } from '../domain/date';
-import { CATEGORY_META } from '../predy/palette';
+import { getKoreanHolidayName, isWeekendOrHoliday } from '../domain/holidays';
+import { CATEGORY_META, VISIT_OUTING_META } from '../predy/palette';
 import { usePlannerStore, type ActiveBrush } from '../state/usePlannerStore';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+const SWIPE_MOVE_THRESHOLD_PX = 10;
+const SWIPE_TRIGGER_PX = 50;
+const SWIPE_EDGE_GUARD_PX = 24;
 
 interface Props {
   onOpenTripModal: () => void;
@@ -41,6 +45,33 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
     paintPerformanceTriple,
     showToast,
   } = usePlannerStore();
+
+  const swipeRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
+  const suppressTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (suppressTimerRef.current !== null) {
+        window.clearTimeout(suppressTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleSuppressReset = () => {
+    if (suppressTimerRef.current !== null) {
+      window.clearTimeout(suppressTimerRef.current);
+    }
+    suppressTimerRef.current = window.setTimeout(() => {
+      suppressClickRef.current = false;
+      suppressTimerRef.current = null;
+    }, 350);
+  };
 
   const { schedule } = validation;
   const serviceMonths = useMemo(
@@ -93,6 +124,12 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
         if (s && s.remainingDays > 0) {
           push(g.expiresOn, `${g.label.replace(' 크루위로', '')}크루 마감`, 'teal');
         }
+      } else if (g.kind === 'visit_outing' && !g.unusableShortWindow) {
+        const s = validation.summaryMap[g.id];
+        const deadline = s?.effectiveDeadline ?? g.expiresOn;
+        if (s && s.remainingDays > 0 && deadline) {
+          push(deadline, `면회${g.cycleIndex} 마감`, 'teal');
+        }
       }
     }
     return map;
@@ -104,7 +141,7 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
       { category: 'annual_pfc', grantId: 'annual:pfc', label: '일병 연가' },
       { category: 'annual_cpl', grantId: 'annual:cpl', label: '상병 연가' },
       { category: 'annual_sgt', grantId: 'annual:sgt', label: '병장 연가' },
-      { category: 'outing', label: '외출' },
+      { category: 'outing', label: '외출(평일)' },
       { category: 'off', label: 'OFF' },
       { category: 'official', label: '공가' },
       { category: 'petition', label: '청원' },
@@ -152,6 +189,26 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
       });
     }
 
+    const visitOptions = validation.summaries
+      .filter(
+        (s) =>
+          s.grant.kind === 'visit_outing' &&
+          !s.grant.unusableShortWindow &&
+          s.remainingDays > 0 &&
+          s.grant.usableFrom &&
+          s.grant.expiresOn &&
+          s.grant.usableFrom <= monthEnd &&
+          s.grant.expiresOn >= monthStart,
+      )
+      .slice(0, 2);
+    for (const v of visitOptions) {
+      items.unshift({
+        category: 'outing',
+        grantId: v.grant.id,
+        label: v.grant.label,
+      });
+    }
+
     return items;
   }, [validation.summaries, visibleMonth]);
 
@@ -187,21 +244,105 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
         existing.grantId === activeBrush.grantId
       ) {
         removeDayEntry(iso);
-      } else {
-        setDayEntry(iso, activeBrush.category, activeBrush.grantId);
-        showToast(`${iso} · ${activeBrush.label}`);
+        return;
       }
+
+      if (activeBrush.category === 'outing' && activeBrush.grantId?.startsWith('visit:')) {
+        if (!isWeekendOrHoliday(iso)) {
+          showToast('면회외출은 주말·공휴일에만 사용할 수 있습니다.');
+          return;
+        }
+        const grant = validation.summaryMap[activeBrush.grantId]?.grant;
+        if (
+          grant &&
+          ((grant.usableFrom && iso < grant.usableFrom) || (grant.expiresOn && iso > grant.expiresOn))
+        ) {
+          showToast(`${grant.label} 사용 기간(${grant.usableFrom} ~ ${grant.expiresOn})을 벗어났습니다.`);
+          return;
+        }
+      } else if (activeBrush.category === 'outing' && isWeekendOrHoliday(iso)) {
+        showToast('일반 외출은 평일에만 사용할 수 있습니다. 주말·공휴일은 면회외출을 선택하세요.');
+        return;
+      }
+
+      setDayEntry(iso, activeBrush.category, activeBrush.grantId);
+      showToast(`${iso} · ${activeBrush.label}`);
       return;
     }
 
     onSelectDateMobile?.();
   };
 
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!e.isPrimary || e.pointerType === 'mouse') return;
+    const width = typeof window !== 'undefined' ? window.innerWidth : 0;
+    if (e.clientX < SWIPE_EDGE_GUARD_PX || (width > 0 && e.clientX > width - SWIPE_EDGE_GUARD_PX)) {
+      return;
+    }
+    suppressClickRef.current = false;
+    if (suppressTimerRef.current !== null) {
+      window.clearTimeout(suppressTimerRef.current);
+      suppressTimerRef.current = null;
+    }
+    swipeRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      moved: false,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const cur = swipeRef.current;
+    if (!cur || cur.pointerId !== e.pointerId) return;
+    const dx = e.clientX - cur.startX;
+    const dy = e.clientY - cur.startY;
+    if (Math.hypot(dx, dy) > SWIPE_MOVE_THRESHOLD_PX) {
+      cur.moved = true;
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const cur = swipeRef.current;
+    if (!cur || cur.pointerId !== e.pointerId) return;
+    swipeRef.current = null;
+    const dx = e.clientX - cur.startX;
+    const dy = e.clientY - cur.startY;
+    if (cur.moved || Math.hypot(dx, dy) > SWIPE_MOVE_THRESHOLD_PX) {
+      suppressClickRef.current = true;
+      scheduleSuppressReset();
+    }
+    if (Math.abs(dx) >= SWIPE_TRIGGER_PX && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      setVisibleMonth(addMonthsToYearMonth(visibleMonth, dx < 0 ? 1 : -1));
+    }
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    const cur = swipeRef.current;
+    if (!cur || cur.pointerId !== e.pointerId) return;
+    swipeRef.current = null;
+    if (cur.moved) {
+      suppressClickRef.current = true;
+      scheduleSuppressReset();
+    }
+  };
+
+  const handleClickCapture = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!suppressClickRef.current) return;
+    e.stopPropagation();
+    e.preventDefault();
+    suppressClickRef.current = false;
+    if (suppressTimerRef.current !== null) {
+      window.clearTimeout(suppressTimerRef.current);
+      suppressTimerRef.current = null;
+    }
+  };
+
   const monthBtnClass =
-    'flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50';
+    'flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors';
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-4">
+    <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 sm:p-4">
       {/* Month Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
         <div className="flex items-center gap-1.5">
@@ -213,7 +354,7 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
           >
             <ChevronLeft className="h-5 w-5" aria-hidden="true" />
           </button>
-          <h2 className="min-w-[116px] text-center text-lg font-extrabold text-slate-900 sm:text-xl">
+          <h2 className="min-w-[112px] text-center text-lg font-extrabold text-slate-900 dark:text-slate-100 sm:text-xl whitespace-nowrap">
             {formatYearMonthKR(visibleMonth)}
           </h2>
           <button
@@ -233,16 +374,16 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
               setVisibleMonth(toYearMonth(todayKST));
               setSelectedDate(todayKST);
             }}
-            className="min-h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-700 hover:bg-slate-100"
+            className="min-h-11 shrink-0 whitespace-nowrap rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
           >
             오늘
           </button>
           <button
             type="button"
             onClick={onOpenTripModal}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-bold text-white hover:bg-blue-700"
+            className="inline-flex min-h-11 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-bold text-white hover:bg-blue-700"
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
+            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
             기간 출타 추가
           </button>
         </div>
@@ -257,10 +398,10 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
               key={ym}
               type="button"
               onClick={() => setVisibleMonth(ym)}
-              className={`min-h-9 shrink-0 rounded-lg px-2.5 text-xs font-semibold transition-colors ${
+              className={`min-h-9 shrink-0 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold transition-colors ${
                 active
-                  ? 'bg-slate-900 text-white'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  ? 'bg-slate-900 text-white dark:bg-blue-600 dark:text-white'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
               }`}
             >
               {Number(ym.slice(5, 7))}월
@@ -271,10 +412,10 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
       </div>
 
       {/* Quick 1-Tap Paint Brush Bar */}
-      <div className="mb-3 rounded-xl border border-slate-200 bg-slate-50 p-2">
-        <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
-          <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700">
-            <Paintbrush className="h-3.5 w-3.5" aria-hidden="true" />
+      <div className="mb-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-2">
+        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 px-1">
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <Paintbrush className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             {activeBrush
               ? `칠하기 모드: ${activeBrush.label} (날짜 탭으로 적용${activeBrush.category === 'performance' ? ', 3일 자동 배치' : ''})`
               : '원탭 칠하기 (항목 선택 후 날짜 탭)'}
@@ -283,7 +424,7 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
             <button
               type="button"
               onClick={() => setActiveBrush(null)}
-              className="rounded-md bg-white px-2 py-0.5 text-xs font-bold text-slate-700 border border-slate-200"
+              className="shrink-0 whitespace-nowrap rounded-md bg-white dark:bg-slate-900 px-2 py-0.5 text-xs font-bold text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700"
             >
               해제
             </button>
@@ -293,20 +434,22 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
           {quickBrushes.map((b) => {
             const isSelected =
               activeBrush?.label === b.label && activeBrush?.grantId === b.grantId;
-            const meta = CATEGORY_META[b.category];
+            const isVisit = Boolean(b.grantId?.startsWith('visit:'));
+            const bgHex = isVisit ? VISIT_OUTING_META.hex : CATEGORY_META[b.category].hex;
+            const fgHex = isVisit ? VISIT_OUTING_META.textHex : CATEGORY_META[b.category].textHex;
             return (
               <button
                 key={`${b.category}:${b.grantId ?? b.label}`}
                 type="button"
                 onClick={() => setActiveBrush(isSelected ? null : b)}
-                className={`min-h-9 shrink-0 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
+                className={`min-h-9 shrink-0 whitespace-nowrap rounded-lg border px-2.5 text-xs font-bold transition-colors ${
                   isSelected
-                    ? 'border-slate-900 ring-2 ring-slate-900/20'
-                    : 'border-slate-200 opacity-95 hover:opacity-100'
+                    ? 'border-slate-900 dark:border-white ring-2 ring-slate-900/25 dark:ring-white/40'
+                    : 'border-slate-200 dark:border-slate-700 opacity-95 hover:opacity-100'
                 }`}
                 style={{
-                  backgroundColor: meta.hex,
-                  color: meta.textHex,
+                  backgroundColor: bgHex,
+                  color: fgHex,
                 }}
               >
                 {b.label}
@@ -322,25 +465,29 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
                   : { category: 'off', label: '지우개' },
               )
             }
-            className={`inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-xs font-bold ${
+            className={`inline-flex min-h-9 shrink-0 whitespace-nowrap items-center gap-1 rounded-lg border px-2.5 text-xs font-bold ${
               activeBrush?.label === '지우개'
-                ? 'border-red-600 bg-red-50 text-red-700 ring-2 ring-red-600/20'
-                : 'border-slate-300 bg-white text-slate-700'
+                ? 'border-red-600 dark:border-red-500 bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 ring-2 ring-red-600/20'
+                : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200'
             }`}
           >
-            <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
+            <Eraser className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             지우개
           </button>
         </div>
       </div>
 
       {/* Weekday Header */}
-      <div className="grid grid-cols-7 border-b border-slate-200 pb-1.5 text-center text-xs font-bold">
+      <div className="grid grid-cols-7 border-b border-slate-200 dark:border-slate-800 pb-1.5 text-center text-xs font-bold">
         {WEEKDAYS.map((wd, idx) => (
           <div
             key={wd}
             className={
-              idx === 0 ? 'text-red-600' : idx === 6 ? 'text-blue-600' : 'text-slate-600'
+              idx === 0
+                ? 'text-red-600 dark:text-red-400'
+                : idx === 6
+                  ? 'text-blue-600 dark:text-blue-400'
+                  : 'text-slate-600 dark:text-slate-400'
             }
           >
             {wd}
@@ -348,8 +495,17 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
         ))}
       </div>
 
-      {/* Calendar Grid */}
-      <div className="grid grid-cols-7 gap-1 pt-1.5">
+      {/* Calendar Grid (horizontal swipe changes month; vertical scroll & pinch zoom preserved) */}
+      <div
+        data-testid="calendar-grid"
+        style={{ touchAction: 'pan-y pinch-zoom' }}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        onClickCapture={handleClickCapture}
+        className="grid grid-cols-7 gap-1 pt-1.5"
+      >
         {cells.map((iso, idx) => {
           if (!iso) {
             return <div key={`empty-${idx}`} className="min-h-[60px] sm:min-h-[76px]" />;
@@ -358,21 +514,32 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
           const col = idx % 7;
           const entry = state.dayEntries[iso];
           const resolved = validation.allocation.resolvedDays[iso];
+          const resolvedGrant = resolved?.effectiveGrantId
+            ? validation.summaryMap[resolved.effectiveGrantId]?.grant
+            : undefined;
+          const isVisitOuting =
+            entry?.category === 'outing' && resolvedGrant?.kind === 'visit_outing';
+          const holidayName = getKoreanHolidayName(iso);
           const isSelected = iso === selectedDate;
           const isToday = iso === todayKST;
           const errorTitle = errorDates.get(iso);
           const markers = markersByDate.get(iso) ?? [];
           const meta = entry ? CATEGORY_META[entry.category] : null;
+          const badgeBg = isVisitOuting ? VISIT_OUTING_META.hex : meta?.hex;
+          const badgeFg = isVisitOuting ? VISIT_OUTING_META.textHex : meta?.textHex;
           const outOfService =
             iso < schedule.enlistmentDate || iso > schedule.dischargeDate;
 
-          let grantShort = meta?.shortLabel ?? '';
-          if (entry && resolved?.effectiveGrantId) {
-            const g = validation.summaryMap[resolved.effectiveGrantId]?.grant;
-            if (g?.kind === 'performance') grantShort = `성과${g.cycleIndex}`;
-            else if (g?.kind === 'crew') grantShort = `${Number(g.crewMonth!.slice(5, 7))}크루`;
-            else if (g?.kind === 'mileage') grantShort = `마일${g.rankOrdinal}`;
-            else if (g?.kind === 'custom') grantShort = g.label.slice(0, 4);
+          let grantShort = isVisitOuting ? '면회' : meta?.shortLabel ?? '';
+          if (entry && resolvedGrant) {
+            if (resolvedGrant.kind === 'performance') grantShort = `성과${resolvedGrant.cycleIndex}`;
+            else if (resolvedGrant.kind === 'crew')
+              grantShort = `${Number(resolvedGrant.crewMonth!.slice(5, 7))}크루`;
+            else if (resolvedGrant.kind === 'visit_outing')
+              grantShort = resolvedGrant.cycleIndex ? `면회${resolvedGrant.cycleIndex}` : '면회';
+            else if (resolvedGrant.kind === 'mileage')
+              grantShort = `마일${resolvedGrant.rankOrdinal}`;
+            else if (resolvedGrant.kind === 'custom') grantShort = resolvedGrant.label.slice(0, 4);
           }
 
           return (
@@ -380,41 +547,45 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
               key={iso}
               type="button"
               onClick={() => handleCellTap(iso)}
-              aria-label={`${iso}${entry ? ` ${meta?.label}` : ''}${errorTitle ? ` 경고: ${errorTitle}` : ''}`}
+              aria-label={`${iso}${holidayName ? ` ${holidayName}` : ''}${entry ? ` ${isVisitOuting ? VISIT_OUTING_META.label : meta?.label}` : ''}${errorTitle ? ` 경고: ${errorTitle}` : ''}`}
               aria-pressed={isSelected}
-              className={`relative flex min-h-[60px] sm:min-h-[76px] flex-col items-stretch justify-start rounded-xl border p-1 text-left transition-colors focus-visible:outline-2 focus-visible:outline-blue-600 ${
+              className={`relative flex min-w-0 min-h-[60px] sm:min-h-[76px] flex-col items-stretch justify-start overflow-hidden rounded-xl border p-1 text-left transition-colors focus-visible:outline-2 focus-visible:outline-blue-600 ${
                 errorTitle
-                  ? 'border-red-500 bg-red-50/50 ring-1 ring-red-400'
+                  ? 'border-red-500 bg-red-50/50 dark:bg-red-950/35 ring-1 ring-red-400 dark:ring-red-700'
                   : isSelected
-                    ? 'border-blue-600 bg-blue-50/60 ring-2 ring-blue-600/20'
+                    ? 'border-blue-600 dark:border-blue-500 bg-blue-50/60 dark:bg-blue-950/40 ring-2 ring-blue-600/20'
                     : outOfService
-                      ? 'border-slate-100 bg-slate-50/70 opacity-60'
-                      : 'border-slate-200 bg-white hover:bg-slate-50'
+                      ? 'border-slate-100 dark:border-slate-800/60 bg-slate-50/70 dark:bg-slate-900/50 opacity-60'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/80'
               }`}
             >
-              <div className="flex items-center justify-between gap-0.5">
+              <div className="flex items-center justify-between gap-0.5 min-w-0">
                 <span
-                  className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs font-bold ${
+                  className={`inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-xs font-bold ${
                     isToday
                       ? 'bg-blue-600 text-white'
-                      : col === 0
-                        ? 'text-red-600'
+                      : col === 0 || holidayName
+                        ? 'text-red-600 dark:text-red-400'
                         : col === 6
-                          ? 'text-blue-600'
-                          : 'text-slate-800'
+                          ? 'text-blue-600 dark:text-blue-400'
+                          : 'text-slate-800 dark:text-slate-200'
                   }`}
                 >
                   {dayNum}
                 </span>
-                {errorTitle && (
-                  <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-600" aria-hidden="true" />
-                )}
+                {errorTitle ? (
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-600 dark:text-red-400" aria-hidden="true" />
+                ) : holidayName ? (
+                  <span className="min-w-0 truncate text-[9px] font-bold text-red-600 dark:text-red-400">
+                    {holidayName}
+                  </span>
+                ) : null}
               </div>
 
-              {meta && (
+              {meta && badgeBg && badgeFg && (
                 <span
                   className="mt-1 block truncate rounded-md px-1 py-0.5 text-center text-[11px] font-bold leading-tight sm:text-xs"
-                  style={{ backgroundColor: meta.hex, color: meta.textHex }}
+                  style={{ backgroundColor: badgeBg, color: badgeFg }}
                 >
                   {grantShort}
                 </span>
@@ -427,12 +598,12 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
                       key={`${mk.label}-${mIdx}`}
                       className={`truncate rounded px-1 text-[9px] font-bold leading-tight sm:text-[10px] ${
                         mk.tone === 'blue'
-                          ? 'bg-blue-50 text-blue-700'
+                          ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300'
                           : mk.tone === 'purple'
-                            ? 'bg-purple-50 text-purple-700'
+                            ? 'bg-purple-50 dark:bg-purple-950/70 text-purple-700 dark:text-purple-300'
                             : mk.tone === 'teal'
-                              ? 'bg-teal-50 text-teal-800'
-                              : 'bg-amber-50 text-amber-800'
+                              ? 'bg-teal-50 dark:bg-teal-950/70 text-teal-800 dark:text-teal-300'
+                              : 'bg-amber-50 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
                       }`}
                     >
                       {mk.label}

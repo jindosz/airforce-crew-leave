@@ -47,6 +47,13 @@ export const CATEGORY_META: Record<
   outing: { label: '외출', shortLabel: '외출', hex: '#4DD0E2', textHex: '#0F172A' },
 };
 
+export const VISIT_OUTING_META = {
+  label: '면회외출',
+  shortLabel: '면회',
+  hex: '#0E7490',
+  textHex: '#FFFFFF',
+} as const;
+
 export function rgbDistance(a: RGB, b: RGB): number {
   const dr = a[0] - b[0];
   const dg = a[1] - b[1];

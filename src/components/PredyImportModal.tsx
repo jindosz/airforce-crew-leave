@@ -172,18 +172,21 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
     sourceChoice !== 'current' &&
     sourceChoice !== state.profile.cohort;
 
+  const inputClass =
+    'w-full min-w-0 min-h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100 disabled:bg-slate-100 dark:disabled:bg-slate-800/50 disabled:text-slate-500';
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 dark:bg-black/75 p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="import-modal-title"
     >
-      <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white p-5 border border-slate-200 safe-bottom space-y-4">
+      <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white dark:bg-slate-900 p-5 border border-slate-200 dark:border-slate-800 safe-bottom space-y-4">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <ImagePlus className="h-5 w-5 text-blue-600" aria-hidden="true" />
-            <h2 id="import-modal-title" className="text-lg font-bold text-slate-900">
+          <div className="flex items-center gap-2 min-w-0">
+            <ImagePlus className="h-5 w-5 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+            <h2 id="import-modal-title" className="truncate text-lg font-bold text-slate-900 dark:text-slate-100">
               Predy 계획표 사진 불러오기
             </h2>
           </div>
@@ -191,19 +194,19 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
             type="button"
             onClick={onClose}
             aria-label="닫기"
-            className="flex min-h-10 min-w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-600"
+            className="flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
-        <p className="text-xs text-slate-600">
+        <p className="text-xs text-slate-600 dark:text-slate-400">
           &apos;공군 병사 휴가 계획(Predy)&apos; 앱에서 저장한 전체 계획표 이미지(PNG/JPG)를 올리면 <strong>기기 안에서 오프라인으로</strong> 모든 휴가 기록을 자동 추출합니다. (포상·위로 연결은 가져오기 후 경고 탭에서 진행)
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label htmlFor="imp-cohort" className="block text-xs font-semibold text-slate-700 mb-1">
+          <div className="min-w-0">
+            <label htmlFor="imp-cohort" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               계획표 기수 기준
             </label>
             <select
@@ -211,7 +214,7 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
               disabled={parsing}
               value={sourceChoice === 'current' ? 'current' : String(sourceChoice)}
               onChange={(e) => handleCohortPick(e.target.value)}
-              className="w-full min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm disabled:bg-slate-100 disabled:text-slate-500"
+              className={inputClass}
             >
               <option value="current">
                 현재 프로필 ({state.profile.cohort ? `${state.profile.cohort}기` : '직접 입력'} · {state.profile.enlistmentDate})
@@ -223,8 +226,8 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
               ))}
             </select>
           </div>
-          <div>
-            <label htmlFor="imp-start" className="block text-xs font-semibold text-slate-700 mb-1">
+          <div className="min-w-0">
+            <label htmlFor="imp-start" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               첫 번째 달 (입대월)
             </label>
             <input
@@ -233,13 +236,13 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
               disabled={parsing}
               value={startYM}
               onChange={(e) => handleStartMonthChange(e.target.value)}
-              className="w-full min-h-10 rounded-xl border border-slate-300 px-3 text-sm disabled:bg-slate-100 disabled:text-slate-500"
+              className={inputClass}
             />
           </div>
         </div>
 
         {isDifferentPreset && (
-          <label className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-900 cursor-pointer">
+          <label className="flex items-center gap-2 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 px-3 py-2 text-xs font-semibold text-blue-900 dark:text-blue-200 cursor-pointer">
             <input
               type="checkbox"
               disabled={parsing}
@@ -250,16 +253,16 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
           </label>
         )}
 
-        <label className="flex min-h-24 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-blue-300 bg-blue-50/50 p-4 text-center transition-colors hover:bg-blue-50">
-          <Upload className="h-6 w-6 text-blue-600" aria-hidden="true" />
-          <span className="text-sm font-bold text-blue-800">
+        <label className="flex min-h-24 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-blue-300 dark:border-blue-700 bg-blue-50/50 dark:bg-blue-950/30 p-4 text-center transition-colors hover:bg-blue-50 dark:hover:bg-blue-950/50">
+          <Upload className="h-6 w-6 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+          <span className="text-sm font-bold text-blue-800 dark:text-blue-200">
             {parsing
               ? '계획표 분석 중...'
               : selectedFile
                 ? `다른 사진 선택 (${selectedFile.name})`
                 : '여기를 눌러 계획표 사진 선택'}
           </span>
-          <span className="text-xs text-slate-600">PNG · JPG 지원 (외부 서버 전송 없음)</span>
+          <span className="text-xs text-slate-600 dark:text-slate-400">PNG · JPG 지원 (외부 서버 전송 없음)</span>
           <input
             ref={fileInputRef}
             type="file"
@@ -271,23 +274,26 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
         </label>
 
         {error && (
-          <p className="rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-700" role="alert">
+          <p
+            className="rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 px-3 py-2 text-xs font-semibold text-red-700 dark:text-red-300"
+            role="alert"
+          >
             {error}
           </p>
         )}
 
         {result && (
-          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+          <div className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-bold text-slate-900">
+              <span className="font-bold text-slate-900 dark:text-slate-100">
                 감지: {result.detectedMonths}/{result.expectedMonthCount}개월 · 추출: {totalFound}일
               </span>
               <div className="flex flex-wrap gap-1">
                 <span
                   className={`rounded-md px-1.5 py-0.5 font-bold ${
                     result.calibratedPalette
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-amber-100 text-amber-800'
+                      ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300'
+                      : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-200'
                   }`}
                 >
                   {result.calibratedPalette ? '색상 보정 OK' : '기본 색상표'}
@@ -295,10 +301,10 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
                 <span
                   className={`rounded-md px-1.5 py-0.5 font-bold ${
                     result.hasAlignmentWarning
-                      ? 'bg-red-100 text-red-800'
+                      ? 'bg-red-100 dark:bg-red-950/70 text-red-800 dark:text-red-300'
                       : result.hasDigitEvidence
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-amber-100 text-amber-800'
+                        ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300'
+                        : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-200'
                   }`}
                 >
                   {result.hasAlignmentWarning
@@ -311,9 +317,9 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
             </div>
 
             {result.hasAlignmentWarning && (
-              <div className="space-y-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-900">
+              <div className="space-y-2 rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/50 p-3 text-xs text-red-900 dark:text-red-200">
                 <div className="flex items-start gap-1.5 font-bold">
-                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" aria-hidden="true" />
                   <span>달 수 또는 요일 정렬이 선택한 기수/입대월과 맞지 않습니다. 날짜가 어긋날 수 있습니다.</span>
                 </div>
                 <label className="flex items-center gap-2 font-semibold cursor-pointer">
@@ -330,8 +336,8 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
             {result.warnings.length > 0 && (
               <div className="space-y-1">
                 {result.warnings.map((w, i) => (
-                  <p key={i} className="flex items-start gap-1.5 text-xs text-amber-900">
-                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden="true" />
+                  <p key={i} className="flex items-start gap-1.5 text-xs text-amber-900 dark:text-amber-200">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
                     {w}
                   </p>
                 ))}
@@ -355,19 +361,19 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
               })}
             </div>
 
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-slate-600 dark:text-slate-300">
               성과제 3일 블록 <strong>{result.autoLinkedPerformanceCount}개</strong> 자동 연결됨 ·{' '}
               병합 시 같은 종류의 기존 마일리지/크루 연결과 메모는 유지됩니다.
             </p>
 
             {result.uncertainDays.length > 0 && (
-              <div className="space-y-1.5 rounded-lg border border-amber-200 bg-white p-2.5">
-                <p className="text-xs font-bold text-amber-900">
+              <div className="space-y-1.5 rounded-lg border border-amber-200 dark:border-amber-800 bg-white dark:bg-slate-900 p-2.5">
+                <p className="text-xs font-bold text-amber-900 dark:text-amber-200">
                   색상이 애매한 날짜 {result.uncertainDays.length}일 확인
                 </p>
                 {result.uncertainDays.map((u) => (
                   <div key={u.date} className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-slate-800">{u.date}</span>
+                    <span className="font-semibold text-slate-800 dark:text-slate-200">{u.date}</span>
                     <select
                       aria-label={`${u.date} 종류 수정`}
                       value={overrides[u.date] ?? u.suggestedCategory}
@@ -377,7 +383,7 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
                           [u.date]: e.target.value as LeaveCategory | 'ignore',
                         }))
                       }
-                      className="min-h-8 rounded-lg border border-slate-300 px-2 text-xs"
+                      className="min-h-8 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-xs text-slate-900 dark:text-slate-100"
                     >
                       <option value="ignore">제외 (휴가 아님)</option>
                       {PREDY_CATEGORIES.map((cat) => (
@@ -397,8 +403,8 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
                 onClick={() => setMode('merge')}
                 className={`min-h-10 rounded-xl border text-xs font-bold ${
                   mode === 'merge'
-                    ? 'border-blue-600 bg-blue-50 text-blue-700'
-                    : 'border-slate-200 bg-white text-slate-700'
+                    ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
                 }`}
               >
                 기존 기록에 병합
@@ -408,8 +414,8 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
                 onClick={() => setMode('overwrite')}
                 className={`min-h-10 rounded-xl border text-xs font-bold ${
                   mode === 'overwrite'
-                    ? 'border-blue-600 bg-blue-50 text-blue-700'
-                    : 'border-slate-200 bg-white text-slate-700'
+                    ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
                 }`}
               >
                 전체 덮어쓰기
@@ -420,9 +426,9 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
               type="button"
               disabled={totalFound === 0 || (result.hasAlignmentWarning && !confirmAlignmentRisk)}
               onClick={handleApply}
-              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300 dark:disabled:bg-slate-700 dark:disabled:text-slate-400"
             >
-              <Check className="h-4 w-4" aria-hidden="true" />
+              <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
               {totalFound}일 기록 적용하기
             </button>
           </div>

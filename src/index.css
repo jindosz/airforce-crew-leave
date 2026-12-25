@@ -1,6 +1,9 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
+  color-scheme: light;
   --color-primary: #2563EB;
   --color-primary-hover: #1D4ED8;
   --color-on-primary: #FFFFFF;
@@ -13,6 +16,22 @@
   --color-danger: #DC2626;
   --color-warning: #D97706;
   --color-success: #059669;
+}
+
+.dark {
+  color-scheme: dark;
+  --color-primary: #3B82F6;
+  --color-primary-hover: #2563EB;
+  --color-on-primary: #FFFFFF;
+  --color-surface: #0F172A;
+  --color-background: #020617;
+  --color-foreground: #F1F5F9;
+  --color-muted: #1E293B;
+  --color-muted-foreground: #94A3B8;
+  --color-border: #1E293B;
+  --color-danger: #F87171;
+  --color-warning: #FBBF24;
+  --color-success: #34D399;
 }
 
 @layer base {
@@ -56,13 +75,17 @@
     padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
   }
 
+  .safe-bottom-nav {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
   .safe-x {
     padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
     padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
   }
 
   .pb-nav-safe {
-    padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
   }
 
   @media (min-width: 640px) {

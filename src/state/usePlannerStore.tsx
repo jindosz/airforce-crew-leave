@@ -286,6 +286,10 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
         showToast('훈련단 수료일은 입대일 이후여야 합니다.');
         return;
       }
+      if (profile.visitOutingStartMonth !== null && !isValidYearMonth(profile.visitOutingStartMonth)) {
+        showToast('첫 면회외출 시작 월을 올바르게 선택해 주세요.');
+        return;
+      }
       commitState(
         (prev) => ({
           ...prev,
@@ -310,6 +314,10 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
       const mergedGrad = patch.graduationDate ?? state.profile.graduationDate;
       const mergedCrew =
         patch.crewStartMonth !== undefined ? patch.crewStartMonth : state.profile.crewStartMonth;
+      const mergedVisit =
+        patch.visitOutingStartMonth !== undefined
+          ? patch.visitOutingStartMonth
+          : state.profile.visitOutingStartMonth;
 
       if (!isValidISODate(mergedEnlist)) {
         showToast('입대일을 올바르게 입력해 주세요.');
@@ -327,6 +335,10 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
         showToast('첫 크루 위로 시작 월을 올바르게 선택해 주세요.');
         return false;
       }
+      if (mergedVisit !== null && !isValidYearMonth(mergedVisit)) {
+        showToast('첫 면회외출 시작 월을 올바르게 선택해 주세요.');
+        return false;
+      }
 
       commitState((prev) => ({
         ...prev,
@@ -336,6 +348,7 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
           enlistmentDate: mergedEnlist,
           graduationDate: mergedGrad,
           crewStartMonth: mergedCrew,
+          visitOutingStartMonth: mergedVisit,
           annualQuotas: patch.annualQuotas
             ? { ...prev.profile.annualQuotas, ...patch.annualQuotas }
             : prev.profile.annualQuotas,
@@ -344,7 +357,14 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
       showToast('프로필을 업데이트했습니다.');
       return true;
     },
-    [commitState, showToast, state.profile.crewStartMonth, state.profile.enlistmentDate, state.profile.graduationDate],
+    [
+      commitState,
+      showToast,
+      state.profile.crewStartMonth,
+      state.profile.visitOutingStartMonth,
+      state.profile.enlistmentDate,
+      state.profile.graduationDate,
+    ],
   );
 
   const setDayEntry = useCallback(

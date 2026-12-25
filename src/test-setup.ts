@@ -30,6 +30,25 @@ if (typeof globalThis.localStorage === 'undefined' || typeof globalThis.localSto
   });
 }
 
+if (typeof globalThis.PointerEvent === 'undefined') {
+  class MockPointerEvent extends MouseEvent {
+    pointerId: number;
+    pointerType: string;
+    isPrimary: boolean;
+    constructor(type: string, params: PointerEventInit = {}) {
+      super(type, params);
+      this.pointerId = params.pointerId ?? 0;
+      this.pointerType = params.pointerType ?? '';
+      this.isPrimary = params.isPrimary ?? false;
+    }
+  }
+  Object.defineProperty(globalThis, 'PointerEvent', {
+    value: MockPointerEvent,
+    configurable: true,
+    writable: true,
+  });
+}
+
 vi.mock('virtual:pwa-register/react', () => ({
   useRegisterSW: () => ({
     offlineReady: [false, () => {}],

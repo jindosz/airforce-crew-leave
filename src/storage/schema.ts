@@ -46,6 +46,7 @@ export function createDefaultState(): PlannerState {
       enlistmentDate: preset878.enlistmentDate,
       graduationDate: preset878.graduationDate,
       crewStartMonth: null,
+      visitOutingStartMonth: null,
       annualQuotas: { pfc: 10, cpl: 8, sgt: 10, job: 2 },
     },
     dayEntries: {},
@@ -70,6 +71,10 @@ function validateProfile(raw: unknown): Profile | null {
     raw.crewStartMonth !== null &&
     (typeof raw.crewStartMonth !== 'string' || !isValidYearMonth(raw.crewStartMonth))
   ) {
+    return null;
+  }
+  const rawVisit = raw.visitOutingStartMonth ?? null;
+  if (rawVisit !== null && (typeof rawVisit !== 'string' || !isValidYearMonth(rawVisit))) {
     return null;
   }
   if (!isObject(raw.annualQuotas)) return null;
@@ -97,6 +102,7 @@ function validateProfile(raw: unknown): Profile | null {
     enlistmentDate: raw.enlistmentDate,
     graduationDate: raw.graduationDate,
     crewStartMonth: raw.crewStartMonth,
+    visitOutingStartMonth: rawVisit,
     annualQuotas: {
       pfc: Math.floor(pfc),
       cpl: Math.floor(cpl),

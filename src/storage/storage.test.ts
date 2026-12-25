@@ -89,4 +89,28 @@ describe('offline storage, schema, mirror, and backup', () => {
       expect(res.rawText).toContain('enlistmentDate');
     }
   });
+
+  it('migrates legacy saves missing visitOutingStartMonth cleanly to null', async () => {
+    const state = createDefaultState();
+    const legacyProfile: Record<string, unknown> = { ...state.profile };
+    delete legacyProfile.visitOutingStartMonth;
+    const legacyPayload = {
+      ...state,
+      revision: 3,
+      profile: legacyProfile,
+    };
+
+    const parsed = parseAndValidateBackupJson(JSON.stringify(legacyPayload));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.state.profile.visitOutingStartMonth).toBeNull();
+    }
+
+    localStorage.setItem('airforce-crew-leave:mirror:v1', JSON.stringify(legacyPayload));
+    const loaded = await loadLatestStateResult();
+    expect(loaded.status).toBe('ok');
+    if (loaded.status === 'ok') {
+      expect(loaded.state.profile.visitOutingStartMonth).toBeNull();
+    }
+  });
 });

@@ -14,6 +14,7 @@ function makeState(overrides?: Partial<PlannerState>): PlannerState {
       enlistmentDate: '2026-04-20',
       graduationDate: '2026-05-22',
       crewStartMonth: '2026-06',
+      visitOutingStartMonth: null,
       annualQuotas: { pfc: 10, cpl: 8, sgt: 10, job: 2 },
     },
     dayEntries: {},
@@ -363,6 +364,7 @@ describe('validation & expiry warning engine', () => {
         enlistmentDate: '2026-04-20',
         graduationDate: '2026-06-09',
         crewStartMonth: null,
+        visitOutingStartMonth: null,
         annualQuotas: { pfc: 10, cpl: 8, sgt: 10, job: 2 },
       },
       dayEntries: entriesFromList([
@@ -373,5 +375,53 @@ describe('validation & expiry warning engine', () => {
     expect(res.summaryMap['perf:14'].grant.unusableShortWindow).toBe(true);
     expect(res.summaryMap['perf:14'].status).toBe('invalid');
     expect(res.warnings.some((w) => w.grantId === 'perf:14' && w.severity === 'error')).toBe(true);
+  });
+
+  it('validates visit_outing weekend/holiday rule, expiry with no eligible days left, and plain weekday-only outing', () => {
+    const baseProfile = {
+      ...makeState().profile,
+      visitOutingStartMonth: '2026-06',
+    };
+
+    // Valid on Korean holiday (제헌절 Fri 2026-07-17) and Sat (2026-07-18)
+    const okState = makeState({
+      profile: baseProfile,
+      dayEntries: entriesFromList([
+        { date: '2026-07-17', category: 'outing', grantId: 'visit:2026-06' }, // 제헌절
+        { date: '2026-07-16', category: 'outing' }, // ordinary Thursday plain outing
+      ]),
+    });
+    const okRes = validatePlan(okState, '2026-07-10');
+    expect(okRes.summaryMap['visit:2026-06'].status).toBe('assigned');
+    expect(okRes.weekendPlainOutingDates).toEqual([]);
+    expect(
+      okRes.warnings.filter(
+        (w) => w.severity === 'error' && (w.grantId === 'visit:2026-06' || w.code === 'outing_non_weekday'),
+      ),
+    ).toHaveLength(0);
+
+    // Invalid: visit_outing on ordinary weekday + plain outing on Saturday & holiday
+    const badState = makeState({
+      profile: baseProfile,
+      dayEntries: entriesFromList([
+        { date: '2026-07-16', category: 'outing', grantId: 'visit:2026-06' }, // Thursday
+        { date: '2026-07-17', category: 'outing' }, // 제헌절 plain outing
+        { date: '2026-07-18', category: 'outing' }, // Saturday plain outing
+      ]),
+    });
+    const badRes = validatePlan(badState, '2026-07-10');
+    expect(badRes.summaryMap['visit:2026-06'].status).toBe('invalid');
+    expect(badRes.warnings.some((w) => w.grantId === 'visit:2026-06' && w.code === 'visit_non_holiday')).toBe(true);
+    expect(badRes.weekendPlainOutingDates).toEqual(['2026-07-17', '2026-07-18']);
+    expect(badRes.warnings.filter((w) => w.code === 'outing_non_weekday')).toHaveLength(2);
+
+    // Expired early when no weekend/holiday remains before window end (2026-08-31 is Monday; last weekend is 2026-08-30 Sun)
+    const expEarly = validatePlan(makeState({ profile: baseProfile }), '2026-08-31');
+    expect(expEarly.summaryMap['visit:2026-06'].status).toBe('expired');
+    expect(expEarly.warnings.some((w) => w.grantId === 'visit:2026-06' && w.code === 'visit_expired')).toBe(true);
+
+    // Imminent warning based on last eligible day (2026-08-30)
+    const immRes = validatePlan(makeState({ profile: baseProfile }), '2026-08-20');
+    expect(immRes.summaryMap['visit:2026-06'].status).toBe('imminent');
   });
 });

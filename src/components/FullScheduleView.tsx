@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Download, ImagePlus, X } from 'lucide-react';
 import { daysInMonth, getDayOfWeek, listMonthsBetween, toYearMonth } from '../domain/date';
+import { isKoreanHoliday } from '../domain/holidays';
 import type { LeaveCategory } from '../domain/types';
 import { exportSchedulePng } from '../predy/export';
-import { CATEGORY_META, PREDY_CATEGORIES } from '../predy/palette';
+import { CATEGORY_META, PREDY_CATEGORIES, VISIT_OUTING_META } from '../predy/palette';
 import { usePlannerStore } from '../state/usePlannerStore';
 
 interface Props {
@@ -28,7 +29,7 @@ export function FullScheduleView({ onOpenImport, onJumpToMonth }: Props) {
     [schedule.enlistmentDate, schedule.dischargeDate],
   );
 
-  const counts = useMemo(() => {
+  const { counts, visitOutingCount } = useMemo(() => {
     const c: Record<LeaveCategory, number> = {
       annual_pfc: 0,
       annual_cpl: 0,
@@ -42,10 +43,15 @@ export function FullScheduleView({ onOpenImport, onJumpToMonth }: Props) {
       off: 0,
       outing: 0,
     };
+    let visitCount = 0;
     for (const e of Object.values(state.dayEntries)) {
-      c[e.category] += 1;
+      if (e.category === 'outing' && e.grantId?.startsWith('visit:')) {
+        visitCount += 1;
+      } else {
+        c[e.category] += 1;
+      }
     }
-    return c;
+    return { counts: c, visitOutingCount: visitCount };
   }, [state.dayEntries]);
 
   const totalPerfDays = validation.grants
@@ -74,11 +80,11 @@ export function FullScheduleView({ onOpenImport, onJumpToMonth }: Props) {
   };
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-4 space-y-4">
+    <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 sm:p-4 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-lg font-extrabold text-slate-900">전체 복무 계획표</h2>
-          <p className="text-xs text-slate-600">
+        <div className="min-w-0">
+          <h2 className="text-lg font-extrabold text-slate-900 dark:text-slate-100">전체 복무 계획표</h2>
+          <p className="text-xs text-slate-600 dark:text-slate-400">
             입대 {schedule.enlistmentDate} · 수료 {schedule.graduationDate} · 전역 {schedule.dischargeDate}
           </p>
         </div>
@@ -86,18 +92,18 @@ export function FullScheduleView({ onOpenImport, onJumpToMonth }: Props) {
           <button
             type="button"
             onClick={onOpenImport}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-700 hover:bg-blue-100"
+            className="inline-flex min-h-10 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 px-3 text-xs font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60"
           >
-            <ImagePlus className="h-4 w-4" aria-hidden="true" />
+            <ImagePlus className="h-4 w-4 shrink-0" aria-hidden="true" />
             Predy 사진 불러오기
           </button>
           <button
             type="button"
             disabled={exporting}
             onClick={() => void handleExport()}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-bold text-white hover:bg-blue-700 disabled:bg-slate-400"
+            className="inline-flex min-h-10 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-bold text-white hover:bg-blue-700 disabled:bg-slate-400 dark:disabled:bg-slate-700"
           >
-            <Download className="h-4 w-4" aria-hidden="true" />
+            <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
             {exporting ? '생성 중...' : 'PNG 저장/공유'}
           </button>
         </div>
@@ -121,16 +127,22 @@ export function FullScheduleView({ onOpenImport, onJumpToMonth }: Props) {
               key={ym}
               type="button"
               onClick={() => onJumpToMonth(ym)}
-              className="rounded-xl border border-slate-200 bg-white p-2 text-left transition-colors hover:border-blue-400 hover:bg-blue-50/20"
+              className="min-w-0 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2 text-left transition-colors hover:border-blue-400 dark:hover:border-blue-500 hover:bg-blue-50/20 dark:hover:bg-blue-950/30"
             >
-              <div className="mb-1 text-center text-xs font-extrabold text-slate-900">
+              <div className="mb-1 text-center text-xs font-extrabold text-slate-900 dark:text-slate-100">
                 {year}년 {month}월
               </div>
-              <div className="grid grid-cols-7 border-b border-slate-200 pb-0.5 text-center text-[10px] font-bold">
+              <div className="grid grid-cols-7 border-b border-slate-200 dark:border-slate-800 pb-0.5 text-center text-[10px] font-bold">
                 {WEEKDAYS.map((wd, i) => (
                   <span
                     key={wd}
-                    className={i === 0 ? 'text-red-600' : i === 6 ? 'text-amber-600' : 'text-slate-600'}
+                    className={
+                      i === 0
+                        ? 'text-red-600 dark:text-red-400'
+                        : i === 6
+                          ? 'text-blue-600 dark:text-blue-400'
+                          : 'text-slate-600 dark:text-slate-400'
+                    }
                   >
                     {wd}
                   </span>
@@ -141,7 +153,15 @@ export function FullScheduleView({ onOpenImport, onJumpToMonth }: Props) {
                   if (day === null) return <div key={`e-${idx}`} className="h-8" />;
                   const iso = `${ym}-${String(day).padStart(2, '0')}`;
                   const entry = state.dayEntries[iso];
-                  const meta = entry ? CATEGORY_META[entry.category] : null;
+                  const isVisitOuting = Boolean(
+                    entry && entry.category === 'outing' && entry.grantId?.startsWith('visit:'),
+                  );
+                  const badgeMeta = isVisitOuting
+                    ? VISIT_OUTING_META
+                    : entry
+                      ? CATEGORY_META[entry.category]
+                      : null;
+                  const holiday = isKoreanHoliday(iso);
                   const col = idx % 7;
                   const specialLabel =
                     iso === schedule.enlistmentDate
@@ -153,23 +173,27 @@ export function FullScheduleView({ onOpenImport, onJumpToMonth }: Props) {
                           : null;
 
                   return (
-                    <div key={iso} className="flex h-8 flex-col items-center justify-start">
+                    <div key={iso} className="flex h-8 min-w-0 flex-col items-center justify-start overflow-hidden">
                       <span
                         className={`text-[10px] leading-tight font-semibold ${
-                          col === 0 ? 'text-red-600' : col === 6 ? 'text-amber-600' : 'text-slate-800'
+                          col === 0 || holiday
+                            ? 'text-red-600 dark:text-red-400'
+                            : col === 6
+                              ? 'text-blue-600 dark:text-blue-400'
+                              : 'text-slate-800 dark:text-slate-200'
                         }`}
                       >
                         {day}
                       </span>
-                      {meta ? (
+                      {badgeMeta ? (
                         <span
                           className="w-full truncate rounded-[3px] px-0.5 text-center text-[9px] font-bold leading-3.5"
-                          style={{ backgroundColor: meta.hex, color: meta.textHex }}
+                          style={{ backgroundColor: badgeMeta.hex, color: badgeMeta.textHex }}
                         >
-                          {meta.shortLabel}
+                          {badgeMeta.shortLabel}
                         </span>
                       ) : specialLabel ? (
-                        <span className="text-[9px] font-bold text-blue-700 leading-3.5">
+                        <span className="text-[9px] font-bold text-blue-700 dark:text-blue-400 leading-3.5">
                           {specialLabel}
                         </span>
                       ) : null}
@@ -182,9 +206,9 @@ export function FullScheduleView({ onOpenImport, onJumpToMonth }: Props) {
         })}
       </div>
 
-      {/* Bottom 11-category summary pills */}
-      <div className="border-t border-slate-200 pt-3">
-        <div className="mb-2 text-xs font-extrabold text-slate-800">휴가 사용 현황</div>
+      {/* Bottom 11-category summary pills + 면회외출 */}
+      <div className="border-t border-slate-200 dark:border-slate-800 pt-3">
+        <div className="mb-2 text-xs font-extrabold text-slate-800 dark:text-slate-200">휴가 사용 현황</div>
         <div className="flex flex-wrap gap-1.5">
           {PREDY_CATEGORIES.map((cat) => {
             const meta = CATEGORY_META[cat];
@@ -211,27 +235,33 @@ export function FullScheduleView({ onOpenImport, onJumpToMonth }: Props) {
               </span>
             );
           })}
+          <span
+            className="rounded-lg px-2.5 py-1 text-xs font-bold"
+            style={{ backgroundColor: VISIT_OUTING_META.hex, color: VISIT_OUTING_META.textHex }}
+          >
+            {VISIT_OUTING_META.label}: {visitOutingCount}일
+          </span>
         </div>
       </div>
 
       {/* Preview Modal (supports iPad long-press save to Photos) */}
       {previewUrl && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 dark:bg-black/80 p-4"
           role="dialog"
           aria-modal="true"
           aria-label="계획표 이미지 미리보기"
         >
-          <div className="w-full max-w-4xl max-h-[90vh] overflow-auto rounded-2xl bg-white p-4">
+          <div className="w-full max-w-4xl max-h-[90vh] overflow-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-slate-700">
+              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                 아이패드·아이폰에서는 이미지를 길게 눌러 &quot;사진 앱에 저장&quot;할 수 있습니다.
               </p>
               <button
                 type="button"
                 onClick={() => setPreviewUrl(null)}
                 aria-label="미리보기 닫기"
-                className="flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-slate-200"
+                className="flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -239,7 +269,7 @@ export function FullScheduleView({ onOpenImport, onJumpToMonth }: Props) {
             <img
               src={previewUrl}
               alt="공군 크루제 휴가 계획표 PNG"
-              className="w-full rounded-lg border border-slate-200"
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white"
             />
           </div>
         </div>

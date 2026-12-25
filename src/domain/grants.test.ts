@@ -9,6 +9,7 @@ const profile878: Profile = {
   enlistmentDate: '2026-04-20',
   graduationDate: '2026-05-22',
   crewStartMonth: '2026-06',
+  visitOutingStartMonth: null,
   annualQuotas: { pfc: 10, cpl: 8, sgt: 10, job: 2 },
 };
 
@@ -159,6 +160,46 @@ describe('grant generator', () => {
       totalDays: 3,
       usableFrom: '2026-10-01',
       expiresOn: '2027-03-31',
+    });
+  });
+
+  it('generates 3-month visit_outing grants including discharge month and clamps window edges', () => {
+    const schedule = buildServiceSchedule(profile878.enlistmentDate, profile878.graduationDate);
+    const grants = buildGrants(
+      { ...profile878, visitOutingStartMonth: '2026-06' },
+      schedule,
+      [],
+      [],
+    );
+    const visits = grants.filter((g) => g.kind === 'visit_outing');
+    expect(visits.length).toBeGreaterThanOrEqual(7);
+    expect(visits[0]).toMatchObject({
+      id: 'visit:2026-06',
+      category: 'outing',
+      label: '면회외출 1차 (6~8월)',
+      totalDays: 1,
+      usableFrom: '2026-06-01',
+      expiresOn: '2026-08-31',
+      unusableShortWindow: false,
+    });
+    const last = visits[visits.length - 1];
+    expect(last.id).toBe('visit:2027-12');
+    expect(last.usableFrom).toBe('2027-12-01');
+    expect(last.expiresOn).toBe('2028-01-19');
+    expect(last.label).toBe('면회외출 7차 (12~1월)');
+    expect(last.unusableShortWindow).toBe(false);
+
+    // Window starting before enlistment clamps usableFrom to enlistmentDate
+    const preEnlist = buildGrants(
+      { ...profile878, visitOutingStartMonth: '2026-03' },
+      schedule,
+      [],
+      [],
+    ).filter((g) => g.kind === 'visit_outing');
+    expect(preEnlist[0]).toMatchObject({
+      id: 'visit:2026-03',
+      usableFrom: '2026-04-20',
+      expiresOn: '2026-05-31',
     });
   });
 });

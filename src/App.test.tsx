@@ -4,19 +4,27 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import { clearAllStoredState } from './storage/backup';
 import { PlannerProvider } from './state/usePlannerStore';
+import { ThemeProvider } from './state/useTheme';
+
+function renderApp() {
+  return render(
+    <ThemeProvider>
+      <PlannerProvider>
+        <App />
+      </PlannerProvider>
+    </ThemeProvider>,
+  );
+}
 
 describe('AirForce Crew Leave App integration', () => {
   beforeEach(async () => {
     localStorage.clear();
+    document.documentElement.classList.remove('dark');
     await clearAllStoredState();
   });
 
   it('completes onboarding, adds mileage with ordinal & step-6 badge, and adds custom grant with expiry', async () => {
-    render(
-      <PlannerProvider>
-        <App />
-      </PlannerProvider>,
-    );
+    renderApp();
 
     const startBtn = await screen.findByRole('button', { name: /바로 시작하기/ });
     const nameInput = screen.getByLabelText(/이름/);
@@ -63,11 +71,7 @@ describe('AirForce Crew Leave App integration', () => {
   });
 
   it('restores preset dates in onboarding when toggling manual -> preset', async () => {
-    render(
-      <PlannerProvider>
-        <App />
-      </PlannerProvider>,
-    );
+    renderApp();
 
     const manualBtn = await screen.findByRole('button', { name: '입대일 직접 입력' });
     fireEvent.click(manualBtn);
@@ -80,11 +84,7 @@ describe('AirForce Crew Leave App integration', () => {
   });
 
   it('shows validation error in SettingsPanel when enlistment date is cleared without crashing', async () => {
-    render(
-      <PlannerProvider>
-        <App />
-      </PlannerProvider>,
-    );
+    renderApp();
 
     fireEvent.click(await screen.findByRole('button', { name: /바로 시작하기/ }));
     await waitFor(() => {
@@ -101,13 +101,103 @@ describe('AirForce Crew Leave App integration', () => {
 
   it('shows corrupted storage recovery dialog instead of silently overwriting data', async () => {
     localStorage.setItem('airforce-crew-leave:mirror:v1', '{"profile":{"enlistmentDate":""}}');
-    render(
-      <PlannerProvider>
-        <App />
-      </PlannerProvider>,
-    );
+    renderApp();
 
     expect(await screen.findByText('저장된 데이터가 손상되었습니다')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /바로 시작하기/ })).not.toBeInTheDocument();
+  });
+
+  it('toggles dark mode from header and Settings 3-way selector and persists to localStorage', async () => {
+    renderApp();
+    fireEvent.click(await screen.findByRole('button', { name: /바로 시작하기/ }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /공군 크루제 휴가 계획/ })).not.toBeInTheDocument();
+    });
+
+    const toggleBtn = screen.getByRole('button', { name: /다크 모드로 전환/ });
+    fireEvent.click(toggleBtn);
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(localStorage.getItem('airforce-crew-leave:theme')).toBe('dark');
+
+    fireEvent.click(screen.getAllByRole('button', { name: /설정/ })[0]);
+    fireEvent.click(screen.getByRole('button', { name: '라이트' }));
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+    expect(localStorage.getItem('airforce-crew-leave:theme')).toBe('light');
+
+    fireEvent.click(screen.getByRole('button', { name: '다크' }));
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+  });
+
+  it('enforces weekend/holiday rules for visit_outing and plain weekday outing', async () => {
+    renderApp();
+    fireEvent.click(await screen.findByRole('button', { name: /바로 시작하기/ }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /공군 크루제 휴가 계획/ })).not.toBeInTheDocument();
+    });
+
+    // Jump to 2026년 7월 (제헌절 Fri 2026-07-17 is holiday, 2026-07-16 is Thu)
+    fireEvent.click(screen.getAllByRole('button', { name: '7월' })[0]);
+    expect(screen.getAllByRole('heading', { name: '2026년 7월' }).length).toBeGreaterThan(0);
+
+    // Activate visit outing brush (878기 default start month 2026-06 => 면회외출 1차 (6~8월))
+    fireEvent.click(screen.getAllByRole('button', { name: '면회외출 1차 (6~8월)' })[0]);
+
+    // Ordinary Thursday should be rejected
+    fireEvent.click(screen.getAllByRole('button', { name: /^2026-07-16/ })[0]);
+    expect(await screen.findByRole('status')).toHaveTextContent(/주말·공휴일/);
+
+    // Holiday Friday (제헌절) should succeed
+    fireEvent.click(screen.getAllByRole('button', { name: /^2026-07-17 제헌절/ })[0]);
+    expect(await screen.findByRole('status')).toHaveTextContent(/면회외출 1차/);
+
+    // Plain weekday outing brush should reject Saturday (2026-07-18)
+    fireEvent.click(screen.getAllByRole('button', { name: '외출(평일)' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /^2026-07-18/ })[0]);
+    expect(await screen.findByRole('status')).toHaveTextContent(/평일에만/);
+  });
+
+  it('navigates months on horizontal swipe and suppresses accidental day tap while brushing', async () => {
+    renderApp();
+    fireEvent.click(await screen.findByRole('button', { name: /바로 시작하기/ }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /공군 크루제 휴가 계획/ })).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getAllByRole('button', { name: '7월' })[0]);
+    expect(screen.getAllByRole('heading', { name: '2026년 7월' }).length).toBeGreaterThan(0);
+
+    // Turn on a brush so a stray tap would leave a toast / edit
+    fireEvent.click(screen.getAllByRole('button', { name: 'OFF' })[0]);
+
+    const grid = screen.getAllByTestId('calendar-grid')[0];
+    const dayBtn = screen.getAllByRole('button', { name: /^2026-07-15/ })[0];
+
+    // Swipe left (dx = -100) -> next month (2026년 8월)
+    fireEvent.pointerDown(grid, { pointerId: 1, isPrimary: true, pointerType: 'touch', clientX: 220, clientY: 300 });
+    fireEvent.pointerMove(grid, { pointerId: 1, isPrimary: true, pointerType: 'touch', clientX: 120, clientY: 305 });
+    fireEvent.pointerUp(grid, { pointerId: 1, isPrimary: true, pointerType: 'touch', clientX: 120, clientY: 305 });
+    fireEvent.click(dayBtn);
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('heading', { name: '2026년 8월' }).length).toBeGreaterThan(0);
+    });
+    expect(screen.queryByRole('status')).not.toHaveTextContent(/2026-07-15/);
+
+    // Swipe right (dx = +100) -> previous month (2026년 7월)
+    fireEvent.pointerDown(grid, { pointerId: 2, isPrimary: true, pointerType: 'touch', clientX: 120, clientY: 300 });
+    fireEvent.pointerMove(grid, { pointerId: 2, isPrimary: true, pointerType: 'touch', clientX: 220, clientY: 305 });
+    fireEvent.pointerUp(grid, { pointerId: 2, isPrimary: true, pointerType: 'touch', clientX: 220, clientY: 305 });
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('heading', { name: '2026년 7월' }).length).toBeGreaterThan(0);
+    });
+    // Ensure 2026-07-15 was NOT painted during swipe-left
+    expect(screen.getAllByRole('button', { name: /^2026-07-15/ })[0].getAttribute('aria-label')).not.toContain('근무 OFF');
+
+    // A normal tap still paints the date
+    fireEvent.pointerDown(grid, { pointerId: 3, isPrimary: true, pointerType: 'touch', clientX: 180, clientY: 300 });
+    fireEvent.pointerUp(grid, { pointerId: 3, isPrimary: true, pointerType: 'touch', clientX: 182, clientY: 301 });
+    fireEvent.click(screen.getAllByRole('button', { name: /^2026-07-15/ })[0]);
+    expect(await screen.findByRole('status')).toHaveTextContent(/2026-07-15 · OFF/);
   });
 });

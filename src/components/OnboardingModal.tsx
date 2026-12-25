@@ -11,16 +11,17 @@ interface Props {
 export function OnboardingModal({ onRequestImport }: Props) {
   const { completeOnboarding } = usePlannerStore();
   const defaultPreset = getCohortPreset(878)!;
+  const defaultStartYM = addMonthsToYearMonth(toYearMonth(defaultPreset.graduationDate), 1);
 
   const [name, setName] = useState('');
   const [cohortMode, setCohortMode] = useState<'preset' | 'manual'>('preset');
   const [cohort, setCohort] = useState<number>(878);
   const [enlistmentDate, setEnlistmentDate] = useState(defaultPreset.enlistmentDate);
   const [graduationDate, setGraduationDate] = useState(defaultPreset.graduationDate);
-  const [crewStartMonth, setCrewStartMonth] = useState(
-    addMonthsToYearMonth(toYearMonth(defaultPreset.graduationDate), 1),
-  );
+  const [crewStartMonth, setCrewStartMonth] = useState(defaultStartYM);
   const [skipCrew, setSkipCrew] = useState(false);
+  const [visitOutingStartMonth, setVisitOutingStartMonth] = useState(defaultStartYM);
+  const [skipVisitOuting, setSkipVisitOuting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const selectedPreset = cohortMode === 'preset' ? getCohortPreset(cohort) : undefined;
@@ -29,9 +30,11 @@ export function OnboardingModal({ onRequestImport }: Props) {
     setCohort(nextCohort);
     const p = getCohortPreset(nextCohort);
     if (p) {
+      const nextStart = addMonthsToYearMonth(toYearMonth(p.graduationDate), 1);
       setEnlistmentDate(p.enlistmentDate);
       setGraduationDate(p.graduationDate);
-      setCrewStartMonth(addMonthsToYearMonth(toYearMonth(p.graduationDate), 1));
+      setCrewStartMonth(nextStart);
+      setVisitOutingStartMonth(nextStart);
     }
   };
 
@@ -39,8 +42,10 @@ export function OnboardingModal({ onRequestImport }: Props) {
     setEnlistmentDate(value);
     if (isValidISODate(value)) {
       const est = estimateGraduationDate(value);
+      const nextStart = addMonthsToYearMonth(toYearMonth(est), 1);
       setGraduationDate(est);
-      setCrewStartMonth(addMonthsToYearMonth(toYearMonth(est), 1));
+      setCrewStartMonth(nextStart);
+      setVisitOutingStartMonth(nextStart);
     }
   };
 
@@ -61,6 +66,10 @@ export function OnboardingModal({ onRequestImport }: Props) {
       setError('첫 크루 위로 시작 월을 선택해 주세요.');
       return;
     }
+    if (!skipVisitOuting && !isValidYearMonth(visitOutingStartMonth)) {
+      setError('첫 면회외출 시작 월을 선택해 주세요.');
+      return;
+    }
     setError(null);
     completeOnboarding(
       {
@@ -69,6 +78,7 @@ export function OnboardingModal({ onRequestImport }: Props) {
         enlistmentDate,
         graduationDate,
         crewStartMonth: skipCrew ? null : crewStartMonth,
+        visitOutingStartMonth: skipVisitOuting ? null : visitOutingStartMonth,
         annualQuotas: { pfc: 10, cpl: 8, sgt: 10, job: 2 },
       },
       openImportAfter,
@@ -78,23 +88,26 @@ export function OnboardingModal({ onRequestImport }: Props) {
     }
   };
 
+  const inputClass =
+    'w-full min-w-0 min-h-11 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-base text-slate-900 dark:text-slate-100 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20';
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 safe-top safe-bottom"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 dark:bg-black/75 p-4 safe-top safe-bottom"
       role="dialog"
       aria-modal="true"
       aria-labelledby="onboarding-title"
     >
-      <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl bg-white p-5 sm:p-6 border border-slate-200">
+      <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 p-5 sm:p-6 border border-slate-200 dark:border-slate-800">
         <div className="flex items-center gap-3 mb-4">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white">
             <Plane className="h-6 w-6" aria-hidden="true" />
           </div>
-          <div>
-            <h1 id="onboarding-title" className="text-xl font-bold text-slate-900">
+          <div className="min-w-0">
+            <h1 id="onboarding-title" className="text-xl font-bold text-slate-900 dark:text-slate-100">
               공군 크루제 휴가 계획
             </h1>
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-slate-600 dark:text-slate-400">
               오프라인 지원 · 기기 내 안전 저장 · Predy 계획표 사진 불러오기
             </p>
           </div>
@@ -102,7 +115,7 @@ export function OnboardingModal({ onRequestImport }: Props) {
 
         <div className="space-y-4">
           <div>
-            <label htmlFor="onb-name" className="block text-sm font-semibold text-slate-800 mb-1">
+            <label htmlFor="onb-name" className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1">
               이름 (선택)
             </label>
             <input
@@ -111,12 +124,12 @@ export function OnboardingModal({ onRequestImport }: Props) {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="예: 홍길동"
-              className="w-full min-h-11 rounded-xl border border-slate-300 px-3 text-base text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+              className={inputClass}
             />
           </div>
 
           <div>
-            <span className="block text-sm font-semibold text-slate-800 mb-1.5">기수 입력 방식</span>
+            <span className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">기수 입력 방식</span>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -124,10 +137,10 @@ export function OnboardingModal({ onRequestImport }: Props) {
                   setCohortMode('preset');
                   handleCohortChange(cohort);
                 }}
-                className={`min-h-11 rounded-xl border text-sm font-semibold transition-colors ${
+                className={`min-h-11 min-w-0 rounded-xl border px-2 text-xs sm:text-sm leading-tight font-semibold transition-colors ${
                   cohortMode === 'preset'
-                    ? 'border-blue-600 bg-blue-50 text-blue-700'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
                 }`}
               >
                 기수 선택 (860~894기)
@@ -135,10 +148,10 @@ export function OnboardingModal({ onRequestImport }: Props) {
               <button
                 type="button"
                 onClick={() => setCohortMode('manual')}
-                className={`min-h-11 rounded-xl border text-sm font-semibold transition-colors ${
+                className={`min-h-11 min-w-0 rounded-xl border px-2 text-xs sm:text-sm leading-tight font-semibold transition-colors ${
                   cohortMode === 'manual'
-                    ? 'border-blue-600 bg-blue-50 text-blue-700'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
                 }`}
               >
                 입대일 직접 입력
@@ -148,14 +161,14 @@ export function OnboardingModal({ onRequestImport }: Props) {
 
           {cohortMode === 'preset' ? (
             <div>
-              <label htmlFor="onb-cohort" className="block text-sm font-semibold text-slate-800 mb-1">
+              <label htmlFor="onb-cohort" className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1">
                 기수 선택
               </label>
               <select
                 id="onb-cohort"
                 value={cohort}
                 onChange={(e) => handleCohortChange(Number(e.target.value))}
-                className="w-full min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                className={inputClass}
               >
                 {COHORT_PRESETS.map((p) => (
                   <option key={p.cohort} value={p.cohort}>
@@ -163,15 +176,15 @@ export function OnboardingModal({ onRequestImport }: Props) {
                   </option>
                 ))}
               </select>
-              <p className="mt-1.5 text-xs text-slate-600">
+              <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400">
                 입대 {enlistmentDate} · 훈련단 수료 {graduationDate}
                 {selectedPreset?.note ? ` · ${selectedPreset.note}` : ''}
               </p>
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="onb-enlist" className="block text-sm font-semibold text-slate-800 mb-1">
+              <div className="min-w-0">
+                <label htmlFor="onb-enlist" className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1">
                   입대일
                 </label>
                 <input
@@ -179,11 +192,11 @@ export function OnboardingModal({ onRequestImport }: Props) {
                   type="date"
                   value={enlistmentDate}
                   onChange={(e) => handleManualEnlistment(e.target.value)}
-                  className="w-full min-h-11 rounded-xl border border-slate-300 px-3 text-base text-slate-900 focus:border-blue-600 focus:outline-none"
+                  className={inputClass}
                 />
               </div>
-              <div>
-                <label htmlFor="onb-grad" className="block text-sm font-semibold text-slate-800 mb-1">
+              <div className="min-w-0">
+                <label htmlFor="onb-grad" className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1">
                   훈련단 수료일
                 </label>
                 <input
@@ -191,23 +204,23 @@ export function OnboardingModal({ onRequestImport }: Props) {
                   type="date"
                   value={graduationDate}
                   onChange={(e) => setGraduationDate(e.target.value)}
-                  className="w-full min-h-11 rounded-xl border border-slate-300 px-3 text-base text-slate-900 focus:border-blue-600 focus:outline-none"
+                  className={inputClass}
                 />
               </div>
             </div>
           )}
 
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3.5">
             <div className="flex items-center justify-between gap-2 mb-1.5">
-              <label htmlFor="onb-crew" className="text-sm font-semibold text-slate-800">
+              <label htmlFor="onb-crew" className="text-sm font-semibold text-slate-800 dark:text-slate-200">
                 첫 크루 위로 시작 월
               </label>
-              <label className="flex items-center gap-1.5 text-xs text-slate-600 min-h-8 cursor-pointer">
+              <label className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400 min-h-8 cursor-pointer shrink-0">
                 <input
                   type="checkbox"
                   checked={skipCrew}
                   onChange={(e) => setSkipCrew(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                  className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-blue-600"
                 />
                 나중에 설정
               </label>
@@ -219,17 +232,51 @@ export function OnboardingModal({ onRequestImport }: Props) {
                   type="month"
                   value={crewStartMonth}
                   onChange={(e) => setCrewStartMonth(e.target.value)}
-                  className="w-full min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900 focus:border-blue-600 focus:outline-none"
+                  className={inputClass}
                 />
-                <p className="mt-1.5 text-xs text-slate-600">
+                <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400">
                   예: 2026-06 선택 시 6월 크루위로(7/1 출영 ~ 8/31)부터 매달 1일씩 자동 추가됩니다.
                 </p>
               </>
             )}
           </div>
 
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3.5">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label htmlFor="onb-visit" className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                첫 면회외출 시작 월
+              </label>
+              <label className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400 min-h-8 cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={skipVisitOuting}
+                  onChange={(e) => setSkipVisitOuting(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-blue-600"
+                />
+                나중에 설정
+              </label>
+            </div>
+            {!skipVisitOuting && (
+              <>
+                <input
+                  id="onb-visit"
+                  type="month"
+                  value={visitOutingStartMonth}
+                  onChange={(e) => setVisitOutingStartMonth(e.target.value)}
+                  className={inputClass}
+                />
+                <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400">
+                  3개월마다 1일씩 자동 생성되며 주말·공휴일에만 사용할 수 있습니다.
+                </p>
+              </>
+            )}
+          </div>
+
           {error && (
-            <p className="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700" role="alert">
+            <p
+              className="rounded-lg bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 px-3 py-2 text-sm font-medium text-red-700 dark:text-red-300"
+              role="alert"
+            >
               {error}
             </p>
           )}
@@ -240,15 +287,15 @@ export function OnboardingModal({ onRequestImport }: Props) {
               onClick={() => handleSubmit(false)}
               className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-base font-bold text-white transition-colors hover:bg-blue-700"
             >
-              <CalendarDays className="h-5 w-5" aria-hidden="true" />
+              <CalendarDays className="h-5 w-5 shrink-0" aria-hidden="true" />
               바로 시작하기
             </button>
             <button
               type="button"
               onClick={() => handleSubmit(true)}
-              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 text-sm font-semibold text-blue-700 transition-colors hover:bg-blue-100"
+              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 px-4 text-sm font-semibold text-blue-700 dark:text-blue-300 transition-colors hover:bg-blue-100 dark:hover:bg-blue-900/60"
             >
-              <ImagePlus className="h-4 w-4" aria-hidden="true" />
+              <ImagePlus className="h-4 w-4 shrink-0" aria-hidden="true" />
               기존 Predy 계획표 사진으로 바로 불러오기
             </button>
           </div>

@@ -1,7 +1,13 @@
 import { allocateDayEntries } from './allocate';
 import { buildLeaveBlocks, findEnclosingBlock } from './blocks';
-import { addDays, diffDays, formatShortDate } from './date';
+import { addDays, diffDays, formatShortDate, maxDate } from './date';
 import { buildGrants } from './grants';
+import {
+  getKoreanHolidayName,
+  hasWeekendOrHolidayInRange,
+  isWeekendOrHoliday,
+  lastWeekendOrHolidayInRange,
+} from './holidays';
 import { buildServiceSchedule } from './service';
 import type {
   ComputedGrant,
@@ -61,8 +67,23 @@ export function validatePlan(state: PlannerState, referenceDate: ISODate): Valid
     });
   }
 
-  // Out-of-service dates
-  for (const entry of Object.values(state.dayEntries)) {
+  // Visit outing start unset info
+  if (!state.profile.visitOutingStartMonth) {
+    warnings.push({
+      id: 'visit:start-unset',
+      severity: 'info',
+      code: 'visit_start_unset',
+      title: '첫 면회외출 시작 월 미설정',
+      message: '설정에서 첫 면회외출 시작 월을 지정하면 3개월마다 1일씩 자동 생성되고 짤림을 감지합니다.',
+    });
+  }
+
+  // Out-of-service dates and plain weekday-only outing check
+  const weekendPlainOutingDates: ISODate[] = [];
+  const sortedEntries = Object.values(state.dayEntries).sort((a, b) =>
+    a.date < b.date ? -1 : a.date > b.date ? 1 : 0,
+  );
+  for (const entry of sortedEntries) {
     if (entry.date < schedule.enlistmentDate || entry.date > schedule.dischargeDate) {
       warnings.push({
         id: `oos:${entry.date}`,
@@ -70,6 +91,18 @@ export function validatePlan(state: PlannerState, referenceDate: ISODate): Valid
         code: 'out_of_service',
         title: '복무 기간 외 일정',
         message: `${entry.date}은 입대일(${schedule.enlistmentDate})~전역일(${schedule.dischargeDate}) 범위를 벗어났습니다.`,
+        date: entry.date,
+      });
+    }
+    if (entry.category === 'outing' && !entry.grantId && isWeekendOrHoliday(entry.date)) {
+      weekendPlainOutingDates.push(entry.date);
+      const holidayName = getKoreanHolidayName(entry.date);
+      warnings.push({
+        id: `outing-non-weekday:${entry.date}`,
+        severity: 'error',
+        code: 'outing_non_weekday',
+        title: '일반 외출 주말·공휴일 사용 불가',
+        message: `${entry.date}은 ${holidayName ? `공휴일(${holidayName})` : '주말'}입니다. 일반 외출은 평일에만 가능하며, 주말·공휴일은 면회외출로 연결해 주세요.`,
         date: entry.date,
       });
     }
@@ -341,6 +374,136 @@ export function validatePlan(state: PlannerState, referenceDate: ISODate): Valid
           grantId: grant.id,
           date: grant.usableFrom,
         });
+      }
+    } else if (grant.kind === 'visit_outing') {
+      if (grant.unusableShortWindow) {
+        if (usedDays > 0) {
+          status = 'invalid';
+          statusNote = '사용 가능한 주말·공휴일 없음';
+          warnings.push({
+            id: `visit-short-used:${grant.id}`,
+            severity: 'error',
+            code: 'visit_window',
+            title: `${grant.label} 사용 불가 기간에 배정됨`,
+            message: `${grant.usableFrom} ~ ${grant.expiresOn} 구간에는 사용 가능한 주말·공휴일이 없습니다.`,
+            grantId: grant.id,
+            date: assignedDates[0],
+            dates: assignedDates,
+          });
+        } else {
+          status = 'unusable_short_window';
+          statusNote = '주말·공휴일 없음';
+          warnings.push({
+            id: `visit-short:${grant.id}`,
+            severity: 'info',
+            code: 'visit_short_window',
+            title: `${grant.label} 사용 불가 (주말·공휴일 없음)`,
+            message: `${grant.usableFrom} ~ ${grant.expiresOn} 기간에 주말·공휴일이 없어 사용할 수 없습니다.`,
+            grantId: grant.id,
+            date: grant.usableFrom,
+          });
+        }
+      } else {
+        const lastEligible =
+          grant.usableFrom && grant.expiresOn
+            ? lastWeekendOrHolidayInRange(grant.usableFrom, grant.expiresOn)
+            : null;
+        effectiveDeadline = lastEligible ?? grant.expiresOn ?? null;
+
+        if (usedDays > grant.totalDays) {
+          hasError = true;
+          warnings.push({
+            id: `visit-quota:${grant.id}`,
+            severity: 'error',
+            code: 'visit_quota',
+            title: `${grant.label} 일수 초과`,
+            message: `면회외출은 3개월당 1일만 사용할 수 있습니다. (현재 ${usedDays}일 배정)`,
+            grantId: grant.id,
+            date: assignedDates[0],
+            dates: assignedDates,
+          });
+        }
+
+        const outDates = assignedDates.filter(
+          (d) => (grant.usableFrom && d < grant.usableFrom) || (grant.expiresOn && d > grant.expiresOn),
+        );
+        if (outDates.length > 0) {
+          hasError = true;
+          warnings.push({
+            id: `visit-win:${grant.id}`,
+            severity: 'error',
+            code: 'visit_window',
+            title: `${grant.label} 사용 기간 위반 (짤림)`,
+            message: `${grant.label}는 ${grant.usableFrom} ~ ${grant.expiresOn} 안에 사용해야 합니다. (위반: ${outDates.map(formatShortDate).join(', ')})`,
+            grantId: grant.id,
+            date: outDates[0],
+            dates: outDates,
+          });
+        }
+
+        const weekdayDates = assignedDates.filter((d) => !isWeekendOrHoliday(d));
+        if (weekdayDates.length > 0) {
+          hasError = true;
+          warnings.push({
+            id: `visit-weekday:${grant.id}`,
+            severity: 'error',
+            code: 'visit_non_holiday',
+            title: `${grant.label} 주말·공휴일 위반`,
+            message: `면회외출은 주말·공휴일에만 사용할 수 있습니다. (평일 배정: ${weekdayDates.map(formatShortDate).join(', ')})`,
+            grantId: grant.id,
+            date: weekdayDates[0],
+            dates: weekdayDates,
+          });
+        }
+
+        const remainingStart = maxDate(referenceDate, grant.usableFrom ?? referenceDate);
+        const noEligibleRemaining =
+          grant.expiresOn !== undefined &&
+          (grant.expiresOn < referenceDate ||
+            !hasWeekendOrHolidayInRange(remainingStart, grant.expiresOn));
+
+        if (hasError) {
+          status = 'invalid';
+        } else if (remainingDays === 0) {
+          status = assignedDates[usedDays - 1] < referenceDate ? 'used' : 'assigned';
+        } else if (noEligibleRemaining) {
+          status = 'expired';
+          warnings.push({
+            id: `visit-exp:${grant.id}`,
+            severity: 'error',
+            code: 'visit_expired',
+            title: `${grant.label} 소멸됨`,
+            message:
+              grant.expiresOn && grant.expiresOn < referenceDate
+                ? `사용 기한(${grant.expiresOn})이 지나 짤렸습니다.`
+                : `기한(${grant.expiresOn})까지 남은 주말·공휴일이 없어 소멸됩니다.`,
+            grantId: grant.id,
+            date: grant.expiresOn,
+          });
+        } else if (effectiveDeadline && effectiveDeadline <= imminentCutoff) {
+          status = 'imminent';
+          const dLeft = diffDays(referenceDate, effectiveDeadline);
+          warnings.push({
+            id: `visit-imm:${grant.id}`,
+            severity: 'warning',
+            code: 'visit_imminent',
+            title: `${grant.label} 짤림 임박 (D-${dLeft})`,
+            message: `마지막 사용 가능일(${effectiveDeadline})까지 주말·공휴일에 배치하세요.`,
+            grantId: grant.id,
+            date: effectiveDeadline,
+          });
+        } else {
+          status = 'available';
+          warnings.push({
+            id: `visit-un:${grant.id}`,
+            severity: 'info',
+            code: 'visit_unassigned',
+            title: `${grant.label} 미배정`,
+            message: `${grant.usableFrom} ~ ${grant.expiresOn} 주말·공휴일 사용 가능.`,
+            grantId: grant.id,
+            date: grant.usableFrom,
+          });
+        }
       }
     } else if (grant.kind === 'annual') {
       if (usedDays > grant.totalDays) {
@@ -687,6 +850,7 @@ export function validatePlan(state: PlannerState, referenceDate: ISODate): Valid
     summaries,
     summaryMap,
     warnings,
+    weekendPlainOutingDates,
     counts,
   };
 }
