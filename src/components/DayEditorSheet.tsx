@@ -172,7 +172,7 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
                   }
                   setDayEntry(selectedDate, cat);
                 }}
-                className={`min-h-10 min-w-0 truncate rounded-xl border px-1.5 text-xs font-bold transition-colors ${
+                className={`min-h-10 min-w-0 truncate rounded-xl border px-1.5 text-xs font-bold transition-all active:scale-95 ${
                   isActive
                     ? 'border-slate-900 dark:border-white ring-2 ring-slate-900/25 dark:ring-white/40'
                     : 'border-slate-200 dark:border-slate-700'
@@ -308,12 +308,12 @@ export function TripRecommendModal({ open, onClose }: TripModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 dark:bg-black/75 p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 dark:bg-black/75 p-0 sm:p-4 animate-backdrop-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby="trip-modal-title"
     >
-      <div className="w-full max-w-lg rounded-t-2xl sm:rounded-2xl bg-white dark:bg-slate-900 p-5 border border-slate-200 dark:border-slate-800 safe-bottom max-h-[88vh] overflow-y-auto">
+      <div className="w-full max-w-lg rounded-t-2xl sm:rounded-2xl bg-white dark:bg-slate-900 p-5 border border-slate-200 dark:border-slate-800 safe-bottom max-h-[88vh] overflow-y-auto animate-modal-in">
         <div className="flex items-center justify-between gap-2 mb-4">
           <div className="flex items-center gap-2 min-w-0">
             <Sparkles className="h-5 w-5 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden="true" />

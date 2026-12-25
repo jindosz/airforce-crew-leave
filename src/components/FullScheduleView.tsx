@@ -249,12 +249,12 @@ export function FullScheduleView({ onOpenImport, onJumpToMonth }: Props) {
       {previewUrl &&
         createPortal(
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 dark:bg-black/80 p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 dark:bg-black/80 p-4 animate-backdrop-in"
             role="dialog"
             aria-modal="true"
             aria-label="계획표 이미지 미리보기"
           >
-            <div className="w-full max-w-4xl max-h-[90vh] overflow-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+            <div className="w-full max-w-4xl max-h-[90vh] overflow-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 animate-modal-in">
               <div className="mb-3 flex items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                   아이패드·아이폰에서는 이미지를 길게 눌러 &quot;사진 앱에 저장&quot;할 수 있습니다.

@@ -182,6 +182,8 @@ describe('AirForce Crew Leave App integration', () => {
       expect(screen.getAllByRole('heading', { name: '2026년 8월' }).length).toBeGreaterThan(0);
     });
     expect(screen.queryByRole('status')).not.toHaveTextContent(/2026-07-15/);
+    expect(screen.getAllByTestId('calendar-month-panel')[0]).toHaveClass('animate-slide-next');
+    expect(grid.style.transform).toBe('');
 
     // Swipe right (dx = +100) -> previous month (2026년 7월)
     fireEvent.pointerDown(grid, { pointerId: 2, isPrimary: true, pointerType: 'touch', clientX: 120, clientY: 300 });
@@ -191,6 +193,15 @@ describe('AirForce Crew Leave App integration', () => {
     await waitFor(() => {
       expect(screen.getAllByRole('heading', { name: '2026년 7월' }).length).toBeGreaterThan(0);
     });
+    expect(screen.getAllByTestId('calendar-month-panel')[0]).toHaveClass('animate-slide-prev');
+
+    // Vertical drag does NOT change month or shift grid horizontally
+    fireEvent.pointerDown(grid, { pointerId: 4, isPrimary: true, pointerType: 'touch', clientX: 180, clientY: 300 });
+    fireEvent.pointerMove(grid, { pointerId: 4, isPrimary: true, pointerType: 'touch', clientX: 188, clientY: 210 });
+    expect(grid.style.transform).toBe('');
+    fireEvent.pointerUp(grid, { pointerId: 4, isPrimary: true, pointerType: 'touch', clientX: 188, clientY: 210 });
+    expect(screen.getAllByRole('heading', { name: '2026년 7월' }).length).toBeGreaterThan(0);
+
     // Ensure 2026-07-15 was NOT painted during swipe-left
     expect(screen.getAllByRole('button', { name: /^2026-07-15/ })[0].getAttribute('aria-label')).not.toContain('근무 OFF');
 

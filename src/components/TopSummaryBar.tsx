@@ -65,7 +65,7 @@ export function TopSummaryBar({ onOpenWarnings }: Props) {
             <button
               type="button"
               onClick={toggleTheme}
-              className="flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+              className="flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-all active:scale-95"
               aria-label={resolvedTheme === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환'}
               title={resolvedTheme === 'dark' ? '라이트 모드' : '다크 모드'}
             >
@@ -80,7 +80,7 @@ export function TopSummaryBar({ onOpenWarnings }: Props) {
               <button
                 type="button"
                 onClick={undoLastAction}
-                className="flex min-h-10 shrink-0 whitespace-nowrap items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+                className="flex min-h-10 shrink-0 whitespace-nowrap items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-all active:scale-95"
                 aria-label="직전 변경 실행취소"
               >
                 <Undo2 className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -91,7 +91,7 @@ export function TopSummaryBar({ onOpenWarnings }: Props) {
             <button
               type="button"
               onClick={onOpenWarnings}
-              className={`flex min-h-10 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
+              className={`flex min-h-10 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-all active:scale-95 ${
                 validation.counts.error > 0
                   ? 'border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/60'
                   : validation.counts.warning > 0

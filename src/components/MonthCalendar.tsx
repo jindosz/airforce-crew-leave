@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ChevronLeft,
@@ -18,6 +18,7 @@ import {
 import { getKoreanHolidayName, isWeekendOrHoliday } from '../domain/holidays';
 import { CATEGORY_META, VISIT_OUTING_META } from '../predy/palette';
 import { usePlannerStore, type ActiveBrush } from '../state/usePlannerStore';
+import type { YearMonth } from '../domain/types';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const SWIPE_MOVE_THRESHOLD_PX = 10;
@@ -46,22 +47,67 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
     showToast,
   } = usePlannerStore();
 
+  const [monthAnim, setMonthAnim] = useState<{ ym: YearMonth; dir: 'next' | 'prev' | null }>({
+    ym: visibleMonth,
+    dir: null,
+  });
+  if (monthAnim.ym !== visibleMonth) {
+    setMonthAnim({
+      ym: visibleMonth,
+      dir: visibleMonth > monthAnim.ym ? 'next' : 'prev',
+    });
+  }
+
+  const gridRef = useRef<HTMLDivElement>(null);
   const swipeRef = useRef<{
     pointerId: number;
     startX: number;
     startY: number;
     moved: boolean;
+    axis: 'x' | 'y' | null;
   } | null>(null);
   const suppressClickRef = useRef(false);
   const suppressTimerRef = useRef<number | null>(null);
+  const snapTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
       if (suppressTimerRef.current !== null) {
         window.clearTimeout(suppressTimerRef.current);
       }
+      if (snapTimerRef.current !== null) {
+        window.clearTimeout(snapTimerRef.current);
+      }
     };
   }, []);
+
+  const clearGridInlineStyle = () => {
+    const el = gridRef.current;
+    if (!el) return;
+    el.style.transition = '';
+    el.style.transform = '';
+    el.style.opacity = '';
+  };
+
+  const snapGridBack = () => {
+    const el = gridRef.current;
+    if (!el) return;
+    el.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out';
+    el.style.transform = 'translateX(0px)';
+    el.style.opacity = '1';
+    if (snapTimerRef.current !== null) {
+      window.clearTimeout(snapTimerRef.current);
+    }
+    snapTimerRef.current = window.setTimeout(() => {
+      clearGridInlineStyle();
+      snapTimerRef.current = null;
+    }, 190);
+  };
+
+  const prefersReducedMotion = () =>
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const scheduleSuppressReset = () => {
     if (suppressTimerRef.current !== null) {
@@ -280,6 +326,11 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
       window.clearTimeout(suppressTimerRef.current);
       suppressTimerRef.current = null;
     }
+    if (snapTimerRef.current !== null) {
+      window.clearTimeout(snapTimerRef.current);
+      snapTimerRef.current = null;
+    }
+    clearGridInlineStyle();
     const width = typeof window !== 'undefined' ? window.innerWidth : 0;
     if (e.clientX < SWIPE_EDGE_GUARD_PX || (width > 0 && e.clientX > width - SWIPE_EDGE_GUARD_PX)) {
       return;
@@ -289,6 +340,7 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
       startX: e.clientX,
       startY: e.clientY,
       moved: false,
+      axis: null,
     };
   };
 
@@ -299,6 +351,15 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
     const dy = e.clientY - cur.startY;
     if (Math.hypot(dx, dy) > SWIPE_MOVE_THRESHOLD_PX) {
       cur.moved = true;
+      if (cur.axis === null) {
+        cur.axis = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
+      }
+    }
+    if (cur.axis === 'x' && gridRef.current && !prefersReducedMotion()) {
+      const clamped = Math.max(-120, Math.min(120, dx * 0.65));
+      gridRef.current.style.transition = 'none';
+      gridRef.current.style.transform = `translateX(${clamped}px)`;
+      gridRef.current.style.opacity = String(1 - Math.min(0.2, Math.abs(dx) / 500));
     }
   };
 
@@ -312,8 +373,15 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
       suppressClickRef.current = true;
       scheduleSuppressReset();
     }
-    if (Math.abs(dx) >= SWIPE_TRIGGER_PX && Math.abs(dx) > Math.abs(dy) * 1.5) {
+    const shouldSwitch =
+      cur.axis !== 'y' &&
+      Math.abs(dx) >= SWIPE_TRIGGER_PX &&
+      Math.abs(dx) > Math.abs(dy) * 1.5;
+    if (shouldSwitch) {
+      clearGridInlineStyle();
       setVisibleMonth(addMonthsToYearMonth(visibleMonth, dx < 0 ? 1 : -1));
+    } else if (cur.axis === 'x') {
+      snapGridBack();
     }
   };
 
@@ -324,6 +392,9 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
     if (cur.moved) {
       suppressClickRef.current = true;
       scheduleSuppressReset();
+    }
+    if (cur.axis === 'x') {
+      snapGridBack();
     }
   };
 
@@ -354,7 +425,10 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
           >
             <ChevronLeft className="h-5 w-5" aria-hidden="true" />
           </button>
-          <h2 className="min-w-[112px] text-center text-lg font-extrabold text-slate-900 dark:text-slate-100 sm:text-xl whitespace-nowrap">
+          <h2
+            key={visibleMonth}
+            className="min-w-[112px] text-center text-lg font-extrabold text-slate-900 dark:text-slate-100 sm:text-xl whitespace-nowrap animate-panel-in"
+          >
             {formatYearMonthKR(visibleMonth)}
           </h2>
           <button
@@ -442,7 +516,7 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
                 key={`${b.category}:${b.grantId ?? b.label}`}
                 type="button"
                 onClick={() => setActiveBrush(isSelected ? null : b)}
-                className={`min-h-9 shrink-0 whitespace-nowrap rounded-lg border px-2.5 text-xs font-bold transition-colors ${
+                className={`min-h-9 shrink-0 whitespace-nowrap rounded-lg border px-2.5 text-xs font-bold transition-transform duration-100 active:scale-95 ${
                   isSelected
                     ? 'border-slate-900 dark:border-white ring-2 ring-slate-900/25 dark:ring-white/40'
                     : 'border-slate-200 dark:border-slate-700 opacity-95 hover:opacity-100'
@@ -495,8 +569,9 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
         ))}
       </div>
 
-      {/* Calendar Grid (horizontal swipe changes month; vertical scroll & pinch zoom preserved) */}
+      {/* Calendar Grid (interactive finger-tracking swipe + slide animation) */}
       <div
+        ref={gridRef}
         data-testid="calendar-grid"
         style={{ touchAction: 'pan-y pinch-zoom' }}
         onPointerDown={handlePointerDown}
@@ -504,8 +579,19 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
         onClickCapture={handleClickCapture}
-        className="grid grid-cols-7 gap-1 pt-1.5"
+        className="overflow-hidden"
       >
+        <div
+          key={visibleMonth}
+          data-testid="calendar-month-panel"
+          className={`grid grid-cols-7 gap-1 pt-1.5 ${
+            monthAnim.dir === 'next'
+              ? 'animate-slide-next'
+              : monthAnim.dir === 'prev'
+                ? 'animate-slide-prev'
+                : ''
+          }`}
+        >
         {cells.map((iso, idx) => {
           if (!iso) {
             return <div key={`empty-${idx}`} className="min-h-[60px] sm:min-h-[76px]" />;
@@ -549,7 +635,7 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
               onClick={() => handleCellTap(iso)}
               aria-label={`${iso}${holidayName ? ` ${holidayName}` : ''}${entry ? ` ${isVisitOuting ? VISIT_OUTING_META.label : meta?.label}` : ''}${errorTitle ? ` 경고: ${errorTitle}` : ''}`}
               aria-pressed={isSelected}
-              className={`relative flex min-w-0 min-h-[60px] sm:min-h-[76px] flex-col items-stretch justify-start overflow-hidden rounded-xl border p-1 text-left transition-colors focus-visible:outline-2 focus-visible:outline-blue-600 ${
+              className={`relative flex min-w-0 min-h-[60px] sm:min-h-[76px] flex-col items-stretch justify-start overflow-hidden rounded-xl border p-1 text-left transition-[background-color,border-color,transform] duration-100 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-blue-600 ${
                 errorTitle
                   ? 'border-red-500 bg-red-50/50 dark:bg-red-950/35 ring-1 ring-red-400 dark:ring-red-700'
                   : isSelected
@@ -584,7 +670,8 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
 
               {meta && badgeBg && badgeFg && (
                 <span
-                  className="mt-1 block truncate rounded-md px-1 py-0.5 text-center text-[11px] font-bold leading-tight sm:text-xs"
+                  key={`${entry.category}:${entry.grantId ?? ''}`}
+                  className="mt-1 block truncate rounded-md px-1 py-0.5 text-center text-[11px] font-bold leading-tight sm:text-xs animate-badge-pop"
                   style={{ backgroundColor: badgeBg, color: badgeFg }}
                 >
                   {grantShort}
@@ -614,6 +701,7 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
             </button>
           );
         })}
+        </div>
       </div>
     </section>
   );

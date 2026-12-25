@@ -202,7 +202,7 @@ export function GrantVaultPanel({ onJumpToDate }: Props) {
             key={t.id}
             type="button"
             onClick={() => setSection(t.id)}
-            className={`min-h-10 shrink-0 whitespace-nowrap rounded-xl border px-3 text-xs font-bold transition-colors ${
+            className={`min-h-10 shrink-0 whitespace-nowrap rounded-xl border px-3 text-xs font-bold transition-all active:scale-95 ${
               section === t.id
                 ? 'border-blue-600 bg-blue-600 text-white'
                 : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -213,6 +213,7 @@ export function GrantVaultPanel({ onJumpToDate }: Props) {
         ))}
       </div>
 
+      <div key={section} className="animate-panel-in space-y-3">
       {/* MILEAGE */}
       {section === 'mileage' && (
         <div className="space-y-3">
@@ -512,6 +513,7 @@ export function GrantVaultPanel({ onJumpToDate }: Props) {
           })}
         </div>
       )}
+      </div>
     </section>
   );
 }

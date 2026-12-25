@@ -122,14 +122,16 @@ export default function App() {
               </div>
             </div>
 
-            {desktopView === 'month' ? (
-              <MonthCalendar onOpenTripModal={() => setTripModalOpen(true)} />
-            ) : (
-              <FullScheduleView
-                onOpenImport={() => setImportModalOpen(true)}
-                onJumpToMonth={handleJumpToMonth}
-              />
-            )}
+            <div key={desktopView} className="animate-panel-in">
+              {desktopView === 'month' ? (
+                <MonthCalendar onOpenTripModal={() => setTripModalOpen(true)} />
+              ) : (
+                <FullScheduleView
+                  onOpenImport={() => setImportModalOpen(true)}
+                  onJumpToMonth={handleJumpToMonth}
+                />
+              )}
+            </div>
           </div>
 
           <aside className="min-w-0 lg:col-span-4 space-y-3">
@@ -147,7 +149,7 @@ export default function App() {
                     key={t.id}
                     type="button"
                     onClick={() => setSideTab(t.id)}
-                    className={`relative flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[11px] font-bold whitespace-nowrap transition-colors ${
+                    className={`relative flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[11px] font-bold whitespace-nowrap transition-all active:scale-95 ${
                       active
                         ? 'bg-blue-600 text-white'
                         : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -175,7 +177,7 @@ export default function App() {
               })}
             </div>
 
-            <div className="w-full min-w-0">
+            <div key={sideTab} className="w-full min-w-0 animate-panel-in">
               {sideTab === 'edit' && (
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
                   <DayEditorContent />
@@ -191,7 +193,7 @@ export default function App() {
         </div>
 
         {/* Tablet Portrait / Galaxy / iPhone (< 1024px) */}
-        <div className="lg:hidden">
+        <div key={mobileTab} className="lg:hidden animate-panel-in">
           {mobileTab === 'calendar' && (
             <MonthCalendar
               onOpenTripModal={() => setTripModalOpen(true)}
@@ -232,7 +234,7 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setMobileTab(item.id)}
-                className={`relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-bold whitespace-nowrap transition-colors ${
+                className={`relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-bold whitespace-nowrap transition-all active:scale-95 ${
                   active
                     ? 'text-blue-600 dark:text-blue-400'
                     : 'text-slate-500 dark:text-slate-400'
@@ -260,11 +262,11 @@ export default function App() {
       {/* Mobile Day Editor Bottom Sheet */}
       {mobileEditorOpen && (
         <div
-          className="fixed inset-0 z-40 flex items-end bg-slate-900/50 dark:bg-black/70 lg:hidden"
+          className="fixed inset-0 z-40 flex items-end bg-slate-900/50 dark:bg-black/70 lg:hidden animate-backdrop-in"
           onClick={() => setMobileEditorOpen(false)}
         >
           <div
-            className="w-full max-h-[82vh] overflow-y-auto rounded-t-2xl bg-white dark:bg-slate-900 p-4 border-t border-slate-200 dark:border-slate-800 safe-bottom"
+            className="w-full max-h-[82vh] overflow-y-auto rounded-t-2xl bg-white dark:bg-slate-900 p-4 border-t border-slate-200 dark:border-slate-800 safe-bottom animate-sheet-up"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
@@ -278,12 +280,12 @@ export default function App() {
       {/* Corrupted Storage Recovery Dialog (prevents silently overwriting damaged data) */}
       {corruptedBackup && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 dark:bg-black/75 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 dark:bg-black/75 p-4 animate-backdrop-in"
           role="dialog"
           aria-modal="true"
           aria-labelledby="corrupt-title"
         >
-          <div className="w-full max-w-md rounded-2xl border border-red-200 dark:border-red-900 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <div className="w-full max-w-md rounded-2xl border border-red-200 dark:border-red-900 bg-white dark:bg-slate-900 p-5 space-y-4 animate-modal-in">
             <div className="flex items-center gap-2 text-red-700 dark:text-red-400">
               <AlertTriangle className="h-6 w-6 shrink-0" aria-hidden="true" />
               <h2 id="corrupt-title" className="text-base font-extrabold">
@@ -340,11 +342,12 @@ export default function App() {
       {toast && (
         <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-6 inset-x-0 z-50 flex justify-center px-4 pointer-events-none">
           <button
+            key={toast}
             type="button"
             onClick={clearToast}
             role="status"
             aria-live="polite"
-            className="pointer-events-auto rounded-full bg-slate-900/95 dark:bg-slate-100 px-4 py-2.5 text-xs font-bold text-white dark:text-slate-900 shadow-lg"
+            className="pointer-events-auto rounded-full bg-slate-900/95 dark:bg-slate-100 px-4 py-2.5 text-xs font-bold text-white dark:text-slate-900 shadow-lg animate-toast-in"
           >
             {toast}
           </button>
