@@ -4,6 +4,7 @@ import {
   listMonthsBetween,
   toYearMonth,
 } from '../domain/date';
+import { isKoreanHoliday } from '../domain/holidays';
 import { getRankInfo } from '../domain/service';
 import type { LeaveCategory, PlannerState, ValidationResult } from '../domain/types';
 import { computePredyExportLayout } from './layout';
@@ -100,8 +101,13 @@ export function renderPredyCanvas(
     off: 0,
     outing: 0,
   };
+  let visitOutingCount = 0;
   for (const entry of Object.values(state.dayEntries)) {
-    counts[entry.category] += 1;
+    if (entry.category === 'outing' && entry.grantId?.startsWith('visit:')) {
+      visitOutingCount += 1;
+    } else {
+      counts[entry.category] += 1;
+    }
   }
 
   const totalPerfDays = validation.grants
@@ -172,8 +178,9 @@ export function renderPredyCanvas(
       const by0 = ys[2 + week * 2];
       const by1 = ys[3 + week * 2];
 
-      // Day number
-      ctx.fillStyle = col === 0 ? '#DC2626' : col === 6 ? '#D97706' : '#0F172A';
+      // Day number (Korean public holidays in red)
+      ctx.fillStyle =
+        col === 0 || isKoreanHoliday(iso) ? '#DC2626' : col === 6 ? '#D97706' : '#0F172A';
       ctx.font = `600 14px ${FONT_FAMILY}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -225,7 +232,10 @@ export function renderPredyCanvas(
     consolation: `위로 ${counts.consolation}일`,
     official: `공가 ${counts.official}일`,
     off: `OFF ${counts.off}일`,
-    outing: `외출 ${counts.outing}일`,
+    outing:
+      visitOutingCount > 0
+        ? `외출 ${counts.outing}(면회${visitOutingCount})`
+        : `외출 ${counts.outing}일`,
   };
 
   PREDY_CATEGORIES.forEach((cat, idx) => {

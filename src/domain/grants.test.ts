@@ -201,5 +201,15 @@ describe('grant generator', () => {
       usableFrom: '2026-04-20',
       expiresOn: '2026-05-31',
     });
+
+    // Mistyped early start month (2020-01) fast-forwards and does not drop later windows
+    const earlyMistyped = buildGrants(
+      { ...profile878, visitOutingStartMonth: '2020-01' },
+      schedule,
+      [],
+      [],
+    ).filter((g) => g.kind === 'visit_outing');
+    expect(earlyMistyped.some((v) => v.id === 'visit:2028-01')).toBe(true);
+    expect(earlyMistyped[0].id).toBe('visit:2026-04');
   });
 });

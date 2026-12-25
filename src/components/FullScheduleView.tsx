@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Download, ImagePlus, X } from 'lucide-react';
 import { daysInMonth, getDayOfWeek, listMonthsBetween, toYearMonth } from '../domain/date';
 import { isKoreanHoliday } from '../domain/holidays';
@@ -244,36 +245,38 @@ export function FullScheduleView({ onOpenImport, onJumpToMonth }: Props) {
         </div>
       </div>
 
-      {/* Preview Modal (supports iPad long-press save to Photos) */}
-      {previewUrl && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 dark:bg-black/80 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="계획표 이미지 미리보기"
-        >
-          <div className="w-full max-w-4xl max-h-[90vh] overflow-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                아이패드·아이폰에서는 이미지를 길게 눌러 &quot;사진 앱에 저장&quot;할 수 있습니다.
-              </p>
-              <button
-                type="button"
-                onClick={() => setPreviewUrl(null)}
-                aria-label="미리보기 닫기"
-                className="flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
+      {/* Preview Modal (portaled to document.body so @container never traps fixed positioning) */}
+      {previewUrl &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 dark:bg-black/80 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="계획표 이미지 미리보기"
+          >
+            <div className="w-full max-w-4xl max-h-[90vh] overflow-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  아이패드·아이폰에서는 이미지를 길게 눌러 &quot;사진 앱에 저장&quot;할 수 있습니다.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setPreviewUrl(null)}
+                  aria-label="미리보기 닫기"
+                  className="flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+              <img
+                src={previewUrl}
+                alt="공군 크루제 휴가 계획표 PNG"
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white"
+              />
             </div>
-            <img
-              src={previewUrl}
-              alt="공군 크루제 휴가 계획표 PNG"
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white"
-            />
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </section>
   );
 }

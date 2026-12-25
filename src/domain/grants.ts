@@ -2,6 +2,7 @@ import {
   addDays,
   addMonthsToYearMonth,
   diffDays,
+  getMonthDiff,
   isValidYearMonth,
   maxDate,
   minDate,
@@ -122,8 +123,17 @@ export function buildGrants(
 
   // 4b. Family-visit outing (1 day every 3 months from user-selected visitOutingStartMonth)
   if (profile.visitOutingStartMonth && isValidYearMonth(profile.visitOutingStartMonth)) {
+    const enlistYM = toYearMonth(schedule.enlistmentDate);
     const dischargeYM = toYearMonth(schedule.dischargeDate);
     let currentYM = profile.visitOutingStartMonth;
+    // Fast-forward in 3-month steps when start month is far before enlistment (e.g. mistyped year)
+    const monthsBehind = getMonthDiff(currentYM, enlistYM);
+    if (monthsBehind > 2) {
+      const skipCycles = Math.floor((monthsBehind - 2) / 3);
+      if (skipCycles > 0) {
+        currentYM = addMonthsToYearMonth(currentYM, skipCycles * 3);
+      }
+    }
     let cycleIndex = 0;
     let guard = 0;
     while (currentYM <= dischargeYM && guard < 20) {

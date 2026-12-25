@@ -275,14 +275,14 @@ export function MonthCalendar({ onOpenTripModal, onSelectDateMobile }: Props) {
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!e.isPrimary || e.pointerType === 'mouse') return;
-    const width = typeof window !== 'undefined' ? window.innerWidth : 0;
-    if (e.clientX < SWIPE_EDGE_GUARD_PX || (width > 0 && e.clientX > width - SWIPE_EDGE_GUARD_PX)) {
-      return;
-    }
     suppressClickRef.current = false;
     if (suppressTimerRef.current !== null) {
       window.clearTimeout(suppressTimerRef.current);
       suppressTimerRef.current = null;
+    }
+    const width = typeof window !== 'undefined' ? window.innerWidth : 0;
+    if (e.clientX < SWIPE_EDGE_GUARD_PX || (width > 0 && e.clientX > width - SWIPE_EDGE_GUARD_PX)) {
+      return;
     }
     swipeRef.current = {
       pointerId: e.pointerId,
