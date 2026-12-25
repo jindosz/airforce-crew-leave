@@ -138,17 +138,32 @@ export function validatePlan(state: PlannerState, referenceDate: ISODate): Valid
 
     if (grant.kind === 'performance') {
       if (grant.unusableShortWindow) {
-        status = 'unusable_short_window';
-        statusNote = '전역 직전 3일 미만 구간';
-        warnings.push({
-          id: `perf-short:${grant.id}`,
-          severity: 'info',
-          code: 'perf_short_window',
-          title: `${grant.label} 사용 불가 (기간 부족)`,
-          message: `${grant.usableFrom} ~ ${grant.expiresOn} 구간이 3일 미만이라 연속 3일 성과제를 사용할 수 없습니다.`,
-          grantId: grant.id,
-          date: grant.usableFrom,
-        });
+        if (usedDays > 0) {
+          status = 'invalid';
+          statusNote = '전역 직전 3일 미만 구간에 배정됨';
+          warnings.push({
+            id: `perf-short-used:${grant.id}`,
+            severity: 'error',
+            code: 'perf_window',
+            title: `${grant.label} 사용 불가 회차에 배정됨`,
+            message: `${grant.usableFrom} ~ ${grant.expiresOn} 구간은 3일 미만이라 연속 3일 성과제를 사용할 수 없습니다.`,
+            grantId: grant.id,
+            date: assignedDates[0],
+            dates: assignedDates,
+          });
+        } else {
+          status = 'unusable_short_window';
+          statusNote = '전역 직전 3일 미만 구간';
+          warnings.push({
+            id: `perf-short:${grant.id}`,
+            severity: 'info',
+            code: 'perf_short_window',
+            title: `${grant.label} 사용 불가 (기간 부족)`,
+            message: `${grant.usableFrom} ~ ${grant.expiresOn} 구간이 3일 미만이라 연속 3일 성과제를 사용할 수 없습니다.`,
+            grantId: grant.id,
+            date: grant.usableFrom,
+          });
+        }
       } else {
         if (usedDays > 0 && usedDays !== 3) {
           hasError = true;

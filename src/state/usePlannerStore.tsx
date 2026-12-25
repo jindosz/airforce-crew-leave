@@ -236,11 +236,12 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
     (updater: (prev: PlannerState) => PlannerState, options?: { saveUndo?: boolean }) => {
       const saveUndo = options?.saveUndo ?? true;
       setState((prev) => {
+        const nextBase = updater(prev);
+        if (nextBase === prev) return prev;
         if (saveUndo && prev.revision > 0) {
           pushUndoSnapshot(prev);
           setCanUndo(true);
         }
-        const nextBase = updater(prev);
         const next: PlannerState = {
           ...nextBase,
           revision: prev.revision + 1,

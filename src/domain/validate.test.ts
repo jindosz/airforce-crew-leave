@@ -351,4 +351,27 @@ describe('validation & expiry warning engine', () => {
     expect(recs.some((r) => r.category === 'performance')).toBe(false);
     expect(recDates.sort()).toEqual(['2026-08-01', '2026-08-02', '2026-08-04', '2026-08-05']);
   });
+
+  it('flags days explicitly linked to an unusable <3d performance cycle as error', () => {
+    // grad 2026-05-22, enlist 2026-04-20 -> discharge 2028-01-19.
+    // Find a graduation date that produces a final <3d cycle: discharge 2028-01-19.
+    // 2028-01-18 - 42*14 = 2026-06-09 (14 cycles: G_14 = 2028-01-18, window 01-18..01-19 = 2 days < 3)
+    const state = makeState({
+      profile: {
+        name: '테스트',
+        cohort: null,
+        enlistmentDate: '2026-04-20',
+        graduationDate: '2026-06-09',
+        crewStartMonth: null,
+        annualQuotas: { pfc: 10, cpl: 8, sgt: 10, job: 2 },
+      },
+      dayEntries: entriesFromList([
+        { date: '2028-01-18', category: 'performance', grantId: 'perf:14' },
+      ]),
+    });
+    const res = validatePlan(state, '2027-12-01');
+    expect(res.summaryMap['perf:14'].grant.unusableShortWindow).toBe(true);
+    expect(res.summaryMap['perf:14'].status).toBe('invalid');
+    expect(res.warnings.some((w) => w.grantId === 'perf:14' && w.severity === 'error')).toBe(true);
+  });
 });

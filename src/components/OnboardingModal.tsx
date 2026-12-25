@@ -53,6 +53,10 @@ export function OnboardingModal({ onRequestImport }: Props) {
       setError('훈련단 수료일을 올바르게 입력해 주세요.');
       return;
     }
+    if (graduationDate < enlistmentDate) {
+      setError('훈련단 수료일은 입대일 이후여야 합니다.');
+      return;
+    }
     if (!skipCrew && !isValidYearMonth(crewStartMonth)) {
       setError('첫 크루 위로 시작 월을 선택해 주세요.');
       return;

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, ImagePlus, ShieldAlert, Upload, X } from 'lucide-react';
 import { COHORT_PRESETS, getCohortPreset } from '../domain/cohorts';
-import { toYearMonth } from '../domain/date';
+import { isValidYearMonth, toYearMonth } from '../domain/date';
 import { buildServiceSchedule } from '../domain/service';
 import type { LeaveCategory } from '../domain/types';
 import { CATEGORY_META, PREDY_CATEGORIES } from '../predy/palette';
@@ -20,6 +20,7 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
 
   const [sourceChoice, setSourceChoice] = useState<'current' | number>('current');
   const [startYM, setStartYM] = useState(() => toYearMonth(state.profile.enlistmentDate));
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [mode, setMode] = useState<'merge' | 'overwrite'>('merge');
   const [applyProfileChange, setApplyProfileChange] = useState(false);
   const [confirmAlignmentRisk, setConfirmAlignmentRisk] = useState(false);
@@ -33,6 +34,7 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
     if (!open) return;
     setSourceChoice('current');
     setStartYM(toYearMonth(state.profile.enlistmentDate));
+    setSelectedFile(null);
     setMode('merge');
     setApplyProfileChange(false);
     setConfirmAlignmentRisk(false);
@@ -41,73 +43,94 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
     setOverrides({});
   }, [open, state.profile.enlistmentDate, state.profile.graduationDate, state.profile.cohort]);
 
+  const runParse = useCallback(
+    async (file: File, nextChoice: 'current' | number, nextStartYM: string) => {
+      if (!isValidYearMonth(nextStartYM)) {
+        setError('입대월 형식이 올바르지 않습니다.');
+        return;
+      }
+      setParsing(true);
+      setError(null);
+      setResult(null);
+      setOverrides({});
+      setConfirmAlignmentRisk(false);
+
+      try {
+        const preset = nextChoice !== 'current' ? getCohortPreset(nextChoice) : undefined;
+        const enlistmentDate = preset?.enlistmentDate ?? state.profile.enlistmentDate;
+        const graduationDate = preset?.graduationDate ?? state.profile.graduationDate;
+        const schedule = buildServiceSchedule(enlistmentDate, graduationDate);
+        const parsed = await parsePredyImageFile(file, {
+          startYearMonth: nextStartYM,
+          graduationDate,
+          dischargeDate: schedule.dischargeDate,
+        });
+        setResult(parsed);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '이미지 분석 중 오류가 발생했습니다.');
+      } finally {
+        setParsing(false);
+      }
+    },
+    [state.profile.enlistmentDate, state.profile.graduationDate],
+  );
+
   if (!open) return null;
 
-  const getActiveDates = () => {
-    if (sourceChoice === 'current') {
-      return {
-        enlistmentDate: state.profile.enlistmentDate,
-        graduationDate: state.profile.graduationDate,
-        cohort: state.profile.cohort,
-      };
-    }
-    const preset = getCohortPreset(sourceChoice);
-    if (preset) {
-      return {
-        enlistmentDate: preset.enlistmentDate,
-        graduationDate: preset.graduationDate,
-        cohort: preset.cohort,
-      };
-    }
-    return {
-      enlistmentDate: state.profile.enlistmentDate,
-      graduationDate: state.profile.graduationDate,
-      cohort: state.profile.cohort,
-    };
-  };
-
   const handleCohortPick = (val: string) => {
+    if (parsing) return;
+    let nextChoice: 'current' | number;
+    let nextStartYM: string;
     if (val === 'current') {
-      setSourceChoice('current');
-      setStartYM(toYearMonth(state.profile.enlistmentDate));
+      nextChoice = 'current';
+      nextStartYM = toYearMonth(state.profile.enlistmentDate);
       setApplyProfileChange(false);
-      return;
+    } else {
+      const c = Number(val);
+      nextChoice = c;
+      const p = getCohortPreset(c);
+      nextStartYM = p ? toYearMonth(p.enlistmentDate) : startYM;
     }
-    const c = Number(val);
-    setSourceChoice(c);
-    const p = getCohortPreset(c);
-    if (p) setStartYM(toYearMonth(p.enlistmentDate));
-  };
-
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setParsing(true);
-    setError(null);
+    setSourceChoice(nextChoice);
+    setStartYM(nextStartYM);
     setResult(null);
     setOverrides({});
     setConfirmAlignmentRisk(false);
-
-    try {
-      const { enlistmentDate, graduationDate } = getActiveDates();
-      const schedule = buildServiceSchedule(enlistmentDate, graduationDate);
-      const parsed = await parsePredyImageFile(file, {
-        startYearMonth: startYM,
-        graduationDate,
-        dischargeDate: schedule.dischargeDate,
-      });
-      setResult(parsed);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '이미지 분석 중 오류가 발생했습니다.');
-    } finally {
-      setParsing(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
+    setError(null);
+    if (selectedFile) {
+      void runParse(selectedFile, nextChoice, nextStartYM);
     }
+  };
+
+  const handleStartMonthChange = (nextYM: string) => {
+    if (parsing) return;
+    setStartYM(nextYM);
+    setResult(null);
+    setOverrides({});
+    setConfirmAlignmentRisk(false);
+    setError(null);
+    if (selectedFile && isValidYearMonth(nextYM)) {
+      void runParse(selectedFile, sourceChoice, nextYM);
+    }
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setSelectedFile(file);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    void runParse(file, sourceChoice, startYM);
   };
 
   const handleApply = () => {
     if (!result) return;
     if (result.hasAlignmentWarning && !confirmAlignmentRisk) return;
+
+    const pickedPreset = sourceChoice !== 'current' ? getCohortPreset(sourceChoice) : undefined;
+    const isForeignCohortWithoutProfileUpdate =
+      sourceChoice !== 'current' &&
+      sourceChoice !== state.profile.cohort &&
+      !applyProfileChange;
 
     const finalEntries = { ...result.entries };
     for (const [date, cat] of Object.entries(overrides)) {
@@ -118,7 +141,15 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
       }
     }
 
-    const pickedPreset = sourceChoice !== 'current' ? getCohortPreset(sourceChoice) : undefined;
+    // Drop perf:k links parsed against a different cohort when keeping the current profile
+    if (isForeignCohortWithoutProfileUpdate) {
+      for (const [date, entry] of Object.entries(finalEntries)) {
+        if (entry.category === 'performance' && entry.grantId) {
+          finalEntries[date] = { date, category: entry.category };
+        }
+      }
+    }
+
     const profilePatch =
       applyProfileChange && pickedPreset
         ? {
@@ -130,6 +161,7 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
 
     importPredyEntries(finalEntries, mode, profilePatch);
     setResult(null);
+    setSelectedFile(null);
     setOverrides({});
     onClose();
     onImported?.();
@@ -176,9 +208,10 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
             </label>
             <select
               id="imp-cohort"
+              disabled={parsing}
               value={sourceChoice === 'current' ? 'current' : String(sourceChoice)}
               onChange={(e) => handleCohortPick(e.target.value)}
-              className="w-full min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm"
+              className="w-full min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm disabled:bg-slate-100 disabled:text-slate-500"
             >
               <option value="current">
                 현재 프로필 ({state.profile.cohort ? `${state.profile.cohort}기` : '직접 입력'} · {state.profile.enlistmentDate})
@@ -197,9 +230,10 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
             <input
               id="imp-start"
               type="month"
+              disabled={parsing}
               value={startYM}
-              onChange={(e) => setStartYM(e.target.value)}
-              className="w-full min-h-10 rounded-xl border border-slate-300 px-3 text-sm"
+              onChange={(e) => handleStartMonthChange(e.target.value)}
+              className="w-full min-h-10 rounded-xl border border-slate-300 px-3 text-sm disabled:bg-slate-100 disabled:text-slate-500"
             />
           </div>
         </div>
@@ -208,6 +242,7 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
           <label className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-900 cursor-pointer">
             <input
               type="checkbox"
+              disabled={parsing}
               checked={applyProfileChange}
               onChange={(e) => setApplyProfileChange(e.target.checked)}
             />
@@ -218,14 +253,19 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
         <label className="flex min-h-24 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-blue-300 bg-blue-50/50 p-4 text-center transition-colors hover:bg-blue-50">
           <Upload className="h-6 w-6 text-blue-600" aria-hidden="true" />
           <span className="text-sm font-bold text-blue-800">
-            {parsing ? '계획표 분석 중...' : '여기를 눌러 계획표 사진 선택'}
+            {parsing
+              ? '계획표 분석 중...'
+              : selectedFile
+                ? `다른 사진 선택 (${selectedFile.name})`
+                : '여기를 눌러 계획표 사진 선택'}
           </span>
           <span className="text-xs text-slate-600">PNG · JPG 지원 (외부 서버 전송 없음)</span>
           <input
             ref={fileInputRef}
             type="file"
+            disabled={parsing}
             accept="image/png,image/jpeg,image/webp"
-            onChange={(e) => void handleFileChange(e)}
+            onChange={handleFileChange}
             className="hidden"
           />
         </label>
@@ -254,12 +294,18 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
                 </span>
                 <span
                   className={`rounded-md px-1.5 py-0.5 font-bold ${
-                    !result.hasAlignmentWarning
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-red-100 text-red-800'
+                    result.hasAlignmentWarning
+                      ? 'bg-red-100 text-red-800'
+                      : result.hasDigitEvidence
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-amber-100 text-amber-800'
                   }`}
                 >
-                  {!result.hasAlignmentWarning ? '정렬 검증 OK' : '정렬 확인 필요'}
+                  {result.hasAlignmentWarning
+                    ? '정렬 확인 필요'
+                    : result.hasDigitEvidence
+                      ? '정렬 검증 OK'
+                      : '요일 미확인'}
                 </span>
               </div>
             </div>
