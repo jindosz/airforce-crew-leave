@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom/vitest';
+import { vi } from 'vitest';
 
 if (typeof globalThis.localStorage === 'undefined' || typeof globalThis.localStorage?.clear !== 'function') {
   const store = new Map<string, string>();
@@ -28,3 +29,11 @@ if (typeof globalThis.localStorage === 'undefined' || typeof globalThis.localSto
     writable: true,
   });
 }
+
+vi.mock('virtual:pwa-register/react', () => ({
+  useRegisterSW: () => ({
+    offlineReady: [false, () => {}],
+    needRefresh: [false, () => {}],
+    updateServiceWorker: async () => {},
+  }),
+}));

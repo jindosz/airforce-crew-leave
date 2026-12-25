@@ -1,0 +1,296 @@
+import { useRef, useState } from 'react';
+import { AlertTriangle, Check, ImagePlus, Upload, X } from 'lucide-react';
+import { COHORT_PRESETS, getCohortPreset } from '../domain/cohorts';
+import { toYearMonth } from '../domain/date';
+import { buildServiceSchedule } from '../domain/service';
+import type { LeaveCategory } from '../domain/types';
+import { CATEGORY_META, PREDY_CATEGORIES } from '../predy/palette';
+import { parsePredyImageFile, type PredyParseResult } from '../predy/parse';
+import { usePlannerStore } from '../state/usePlannerStore';
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  onImported?: () => void;
+}
+
+export function PredyImportModal({ open, onClose, onImported }: Props) {
+  const { state, importPredyEntries } = usePlannerStore();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [selectedCohort, setSelectedCohort] = useState<number>(state.profile.cohort ?? 878);
+  const [startYM, setStartYM] = useState(toYearMonth(state.profile.enlistmentDate));
+  const [mode, setMode] = useState<'merge' | 'overwrite'>('merge');
+  const [parsing, setParsing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<PredyParseResult | null>(null);
+  const [overrides, setOverrides] = useState<Record<string, LeaveCategory | 'ignore'>>({});
+
+  if (!open) return null;
+
+  const handleCohortPick = (c: number) => {
+    setSelectedCohort(c);
+    const p = getCohortPreset(c);
+    if (p) setStartYM(toYearMonth(p.enlistmentDate));
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setParsing(true);
+    setError(null);
+    setResult(null);
+    setOverrides({});
+
+    try {
+      const preset = getCohortPreset(selectedCohort);
+      const enlistmentDate = preset?.enlistmentDate ?? state.profile.enlistmentDate;
+      const graduationDate = preset?.graduationDate ?? state.profile.graduationDate;
+      const schedule = buildServiceSchedule(enlistmentDate, graduationDate);
+      const parsed = await parsePredyImageFile(file, {
+        startYearMonth: startYM,
+        graduationDate,
+        dischargeDate: schedule.dischargeDate,
+      });
+      setResult(parsed);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '이미지 분석 중 오류가 발생했습니다.');
+    } finally {
+      setParsing(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleApply = () => {
+    if (!result) return;
+    const finalEntries = { ...result.entries };
+    for (const [date, cat] of Object.entries(overrides)) {
+      if (cat === 'ignore') {
+        delete finalEntries[date];
+      } else {
+        finalEntries[date] = { date, category: cat };
+      }
+    }
+    const preset = getCohortPreset(selectedCohort);
+    importPredyEntries(
+      finalEntries,
+      mode,
+      preset && preset.cohort !== state.profile.cohort
+        ? {
+            cohort: preset.cohort,
+            enlistmentDate: preset.enlistmentDate,
+            graduationDate: preset.graduationDate,
+          }
+        : undefined,
+    );
+    setResult(null);
+    setOverrides({});
+    onClose();
+    onImported?.();
+  };
+
+  const totalFound = result ? Object.keys(result.entries).length : 0;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 p-0 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="import-modal-title"
+    >
+      <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white p-5 border border-slate-200 safe-bottom space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ImagePlus className="h-5 w-5 text-blue-600" aria-hidden="true" />
+            <h2 id="import-modal-title" className="text-lg font-bold text-slate-900">
+              Predy 계획표 사진 불러오기
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="닫기"
+            className="flex min-h-10 min-w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-600"
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <p className="text-xs text-slate-600">
+          &apos;공군 병사 휴가 계획(Predy)&apos; 앱에서 저장한 전체 계획표 이미지(PNG/JPG)를 올리면 <strong>기기 안에서 오프라인으로</strong> 모든 휴가 기록을 자동 추출합니다. (포상·위로 연결은 가져오기 후 경고 탭에서 진행)
+        </p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="imp-cohort" className="block text-xs font-semibold text-slate-700 mb-1">
+              계획표 기수
+            </label>
+            <select
+              id="imp-cohort"
+              value={selectedCohort}
+              onChange={(e) => handleCohortPick(Number(e.target.value))}
+              className="w-full min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm"
+            >
+              {COHORT_PRESETS.map((p) => (
+                <option key={p.cohort} value={p.cohort}>
+                  {p.cohort}기 ({p.enlistmentDate})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="imp-start" className="block text-xs font-semibold text-slate-700 mb-1">
+              첫 번째 달 (입대월)
+            </label>
+            <input
+              id="imp-start"
+              type="month"
+              value={startYM}
+              onChange={(e) => setStartYM(e.target.value)}
+              className="w-full min-h-10 rounded-xl border border-slate-300 px-3 text-sm"
+            />
+          </div>
+        </div>
+
+        <label className="flex min-h-24 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-blue-300 bg-blue-50/50 p-4 text-center transition-colors hover:bg-blue-50">
+          <Upload className="h-6 w-6 text-blue-600" aria-hidden="true" />
+          <span className="text-sm font-bold text-blue-800">
+            {parsing ? '계획표 분석 중...' : '여기를 눌러 계획표 사진 선택'}
+          </span>
+          <span className="text-xs text-slate-600">PNG · JPG 지원 (외부 서버 전송 없음)</span>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            onChange={(e) => void handleFileChange(e)}
+            className="hidden"
+          />
+        </label>
+
+        {error && (
+          <p className="rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-700" role="alert">
+            {error}
+          </p>
+        )}
+
+        {result && (
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-slate-900">
+                감지된 달: {result.detectedMonths}개월 · 추출된 휴가: {totalFound}일
+              </span>
+              <span
+                className={`rounded-md px-1.5 py-0.5 font-bold ${
+                  result.calibratedPalette
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {result.calibratedPalette ? '색상 자동 보정 성공' : '기본 색상표 사용'}
+              </span>
+            </div>
+
+            {result.warnings.length > 0 && (
+              <div className="space-y-1">
+                {result.warnings.map((w, i) => (
+                  <p key={i} className="flex items-start gap-1.5 text-xs text-amber-900">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden="true" />
+                    {w}
+                  </p>
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-1.5">
+              {PREDY_CATEGORIES.map((cat) => {
+                const count = result.countsByCategory[cat];
+                if (count === 0) return null;
+                const meta = CATEGORY_META[cat];
+                return (
+                  <span
+                    key={cat}
+                    className="rounded-lg px-2 py-1 text-xs font-bold"
+                    style={{ backgroundColor: meta.hex, color: meta.textHex }}
+                  >
+                    {meta.label} {count}일
+                  </span>
+                );
+              })}
+            </div>
+
+            <p className="text-xs text-slate-600">
+              성과제 3일 블록 <strong>{result.autoLinkedPerformanceCount}개</strong> 자동 연결됨 ·{' '}
+              포상 {result.countsByCategory.reward}일 / 위로 {result.countsByCategory.consolation}일은 반영 후 경고 탭에서 마일리지·크루위로와 연결할 수 있습니다.
+            </p>
+
+            {result.uncertainDays.length > 0 && (
+              <div className="space-y-1.5 rounded-lg border border-amber-200 bg-white p-2.5">
+                <p className="text-xs font-bold text-amber-900">
+                  색상이 애매한 날짜 {result.uncertainDays.length}일 확인
+                </p>
+                {result.uncertainDays.map((u) => (
+                  <div key={u.date} className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-800">{u.date}</span>
+                    <select
+                      aria-label={`${u.date} 종류 수정`}
+                      value={overrides[u.date] ?? u.suggestedCategory}
+                      onChange={(e) =>
+                        setOverrides((prev) => ({
+                          ...prev,
+                          [u.date]: e.target.value as LeaveCategory | 'ignore',
+                        }))
+                      }
+                      className="min-h-8 rounded-lg border border-slate-300 px-2 text-xs"
+                    >
+                      <option value="ignore">제외 (휴가 아님)</option>
+                      {PREDY_CATEGORIES.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {CATEGORY_META[cat].label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setMode('merge')}
+                className={`min-h-10 rounded-xl border text-xs font-bold ${
+                  mode === 'merge'
+                    ? 'border-blue-600 bg-blue-50 text-blue-700'
+                    : 'border-slate-200 bg-white text-slate-700'
+                }`}
+              >
+                기존 기록에 병합
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('overwrite')}
+                className={`min-h-10 rounded-xl border text-xs font-bold ${
+                  mode === 'overwrite'
+                    ? 'border-blue-600 bg-blue-50 text-blue-700'
+                    : 'border-slate-200 bg-white text-slate-700'
+                }`}
+              >
+                전체 덮어쓰기
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={totalFound === 0}
+              onClick={handleApply}
+              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 text-sm font-bold text-white hover:bg-blue-700 disabled:bg-slate-300"
+            >
+              <Check className="h-4 w-4" aria-hidden="true" />
+              {totalFound}일 기록 적용하기
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

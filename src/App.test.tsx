@@ -1,0 +1,54 @@
+import 'fake-indexeddb/auto';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import App from './App';
+import { PlannerProvider } from './state/usePlannerStore';
+
+describe('AirForce Crew Leave App integration', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('completes onboarding, adds mileage with ordinal & step-6 badge, and adds custom grant with expiry', async () => {
+    render(
+      <PlannerProvider>
+        <App />
+      </PlannerProvider>,
+    );
+
+    // Onboarding appears for first-time user
+    const startBtn = await screen.findByRole('button', { name: /바로 시작하기/ });
+    const nameInput = screen.getByLabelText(/이름/);
+    fireEvent.change(nameInput, { target: { value: '김공군' } });
+    fireEvent.click(startBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /공군 크루제 휴가 계획/ })).not.toBeInTheDocument();
+    });
+    expect(screen.getAllByText('김공군').length).toBeGreaterThan(0);
+
+    // Switch to 휴가함 (desktop side tab button)
+    const vaultButtons = screen.getAllByRole('button', { name: /휴가함/ });
+    fireEvent.click(vaultButtons[0]);
+
+    // Add PFC step-3 mileage and PFC step-6 mileage (878기: PFC 2026-07-01..2026-12-31)
+    const milDateInput = await screen.findByLabelText(/변환일자/);
+    fireEvent.change(milDateInput, { target: { value: '2026-09-15' } });
+    fireEvent.click(screen.getByRole('button', { name: /마일리지 변환 기록 추가/ }));
+
+    fireEvent.change(milDateInput, { target: { value: '2026-12-20' } });
+    fireEvent.click(screen.getByRole('button', { name: /마일리지 변환 기록 추가/ }));
+
+    expect(await screen.findByText('일병 1번째 마일리지')).toBeInTheDocument();
+    expect(screen.getByText('일병 2번째 마일리지')).toBeInTheDocument();
+    expect(screen.getByText('6호봉 예외')).toBeInTheDocument();
+
+    // Add custom grant with expiry
+    fireEvent.click(screen.getByRole('button', { name: /기타 추가/ }));
+    fireEvent.change(screen.getByLabelText(/휴가명/), { target: { value: '특급전사 포상' } });
+    fireEvent.change(screen.getByLabelText(/만료 기한/), { target: { value: '2026-10-01' } });
+    fireEvent.click(screen.getByRole('button', { name: /휴가 추가하기/ }));
+
+    expect(await screen.findByText('특급전사 포상')).toBeInTheDocument();
+  });
+});
