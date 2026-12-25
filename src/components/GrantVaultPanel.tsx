@@ -104,8 +104,8 @@ export function GrantVaultPanel({ onJumpToDate }: Props) {
   ];
 
   const inputClass =
-    'block w-full max-w-full min-w-0 min-h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100 disabled:bg-slate-100 dark:disabled:bg-slate-800/50 disabled:text-slate-400 dark:disabled:text-slate-500';
-  const dateInputClass = `${inputClass} appearance-none`;
+    'w-full max-w-full min-w-0 min-h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100 disabled:bg-slate-100 dark:disabled:bg-slate-800/50 disabled:text-slate-400 dark:disabled:text-slate-500';
+  const dateInputClass = `${inputClass} flex items-center appearance-none`;
 
   const renderCard = (s: GrantSummary, extra?: React.ReactNode) => {
     const g = s.grant;

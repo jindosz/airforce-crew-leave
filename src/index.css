@@ -70,13 +70,6 @@
     text-align: left;
   }
 
-  input[type='date']::-webkit-date-and-time-value,
-  input[type='month']::-webkit-date-and-time-value {
-    text-align: left;
-    min-height: 1.25em;
-    margin: 0;
-  }
-
   button:not(:disabled),
   a[href] {
     cursor: pointer;

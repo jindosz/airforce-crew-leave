@@ -89,8 +89,8 @@ export function OnboardingModal({ onRequestImport }: Props) {
   };
 
   const inputClass =
-    'block w-full max-w-full min-w-0 min-h-11 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-base text-slate-900 dark:text-slate-100 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20';
-  const dateInputClass = `${inputClass} appearance-none`;
+    'w-full max-w-full min-w-0 min-h-11 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-base text-slate-900 dark:text-slate-100 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20';
+  const dateInputClass = `${inputClass} flex items-center appearance-none`;
 
   return (
     <div

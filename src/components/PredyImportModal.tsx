@@ -236,7 +236,7 @@ export function PredyImportModal({ open, onClose, onImported }: Props) {
               disabled={parsing}
               value={startYM}
               onChange={(e) => handleStartMonthChange(e.target.value)}
-              className={`${inputClass} block appearance-none`}
+              className={`${inputClass} flex items-center appearance-none`}
             />
           </div>
         </div>

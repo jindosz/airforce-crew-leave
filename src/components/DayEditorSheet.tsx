@@ -349,7 +349,7 @@ export function TripRecommendModal({ open, onClose }: TripModalProps) {
                 setStartDate(v);
                 if (v && v > endDate) setEndDate(v);
               }}
-              className="block w-full max-w-full min-w-0 min-h-11 appearance-none rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100"
+              className="flex items-center w-full max-w-full min-w-0 min-h-11 appearance-none rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100"
             />
           </div>
           <div className="min-w-0">
@@ -362,7 +362,7 @@ export function TripRecommendModal({ open, onClose }: TripModalProps) {
               value={endDate}
               min={startDate}
               onChange={(e) => setEndDate(e.target.value)}
-              className="block w-full max-w-full min-w-0 min-h-11 appearance-none rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100"
+              className="flex items-center w-full max-w-full min-w-0 min-h-11 appearance-none rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm text-slate-900 dark:text-slate-100"
             />
           </div>
         </div>

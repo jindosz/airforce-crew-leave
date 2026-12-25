@@ -132,7 +132,7 @@ export default function App() {
             )}
           </div>
 
-          <aside className="min-w-0 lg:col-span-4 lg:sticky lg:top-[116px] space-y-3">
+          <aside className="min-w-0 lg:col-span-4 space-y-3">
             <div className="grid grid-cols-4 gap-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1">
               {[
                 { id: 'edit' as const, label: '편집', icon: CalendarDays },
