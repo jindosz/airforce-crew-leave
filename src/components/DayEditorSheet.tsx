@@ -1,12 +1,92 @@
-import { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Check, Sparkles, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, Check, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { findOccupiedDatesInRange, recommendAllocationsForRange } from '../domain/allocate';
 import { addDays, formatShortDate } from '../domain/date';
 import { getKoreanHolidayName, isWeekendOrHoliday } from '../domain/holidays';
 import { getRankInfo } from '../domain/service';
-import type { LeaveCategory } from '../domain/types';
+import type {
+  CustomGrantCategory,
+  GrantSummary,
+  ISODate,
+  LeaveBlock,
+  LeaveCategory,
+} from '../domain/types';
 import { CATEGORY_META, PREDY_CATEGORIES, VISIT_OUTING_META } from '../predy/palette';
 import { usePlannerStore } from '../state/usePlannerStore';
+
+type EditorCategory = LeaveCategory | 'visit_outing';
+
+const EDITOR_CATEGORIES: readonly EditorCategory[] = [...PREDY_CATEGORIES, 'visit_outing'];
+
+const MULTI_GRANT_CATEGORIES = new Set<EditorCategory>([
+  'performance',
+  'consolation',
+  'reward',
+  'visit_outing',
+]);
+
+const QUICK_ADD_CATEGORIES = new Set<EditorCategory>([
+  'consolation',
+  'reward',
+  'petition',
+  'official',
+  'job',
+]);
+
+const FOCUSED_HEADER: Record<EditorCategory, string> = {
+  annual_pfc: '일병 연가 현황',
+  annual_cpl: '상병 연가 현황',
+  annual_sgt: '병장 연가 현황',
+  performance: '성과제 목록 (3일 연속)',
+  reward: '포상 휴가 목록 (마일리지 · 기타)',
+  consolation: '위로 휴가 목록 (크루위로 · 기타)',
+  job: '구직 휴가 현황 · 추가',
+  petition: '청원 휴가 목록',
+  official: '공가 목록',
+  off: '근무 OFF 안내',
+  outing: '일반 외출 안내 (평일 전용)',
+  visit_outing: '면회외출 목록 (주말·공휴일)',
+};
+
+const QUICK_ADD_LABEL: Partial<Record<EditorCategory, string>> = {
+  consolation: '위로 휴가',
+  reward: '포상 휴가',
+  petition: '청원 휴가',
+  official: '공가',
+  job: '구직 휴가',
+};
+
+function isGrantEligibleForDate(
+  s: GrantSummary,
+  selectedDate: ISODate,
+  enclosingBlock: LeaveBlock | undefined,
+  isLinkedHere: boolean,
+): boolean {
+  const g = s.grant;
+  if (g.unusableShortWindow) return false;
+  if (isLinkedHere) return true;
+
+  if (g.kind === 'performance') {
+    if (s.remainingDays !== 3 || !g.usableFrom || !g.expiresOn) return false;
+    return selectedDate >= g.usableFrom && addDays(selectedDate, 2) <= g.expiresOn;
+  }
+  if (s.remainingDays <= 0) return false;
+  if (g.kind === 'crew') {
+    const effectiveStart = enclosingBlock ? enclosingBlock.startDate : selectedDate;
+    const startOk = !g.requiresBlockStartOnOrAfter || effectiveStart >= g.requiresBlockStartOnOrAfter;
+    const endOk = !g.expiresOn || selectedDate <= g.expiresOn;
+    return startOk && endOk;
+  }
+  if (g.kind === 'visit_outing') {
+    if (!isWeekendOrHoliday(selectedDate)) return false;
+    const startOk = !g.usableFrom || selectedDate >= g.usableFrom;
+    const endOk = !g.expiresOn || selectedDate <= g.expiresOn;
+    return startOk && endOk;
+  }
+  const startOk = !g.usableFrom || selectedDate >= g.usableFrom;
+  const endOk = !g.expiresOn || selectedDate <= g.expiresOn;
+  return startOk && endOk;
+}
 
 interface DayEditorProps {
   onClose?: () => void;
@@ -21,6 +101,8 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
     setDayEntry,
     removeDayEntry,
     paintPerformanceTriple,
+    addMileage,
+    addCustomGrant,
     showToast,
   } = usePlannerStore();
 
@@ -28,6 +110,7 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
   const resolved = validation.allocation.resolvedDays[selectedDate];
   const rankInfo = getRankInfo(selectedDate, validation.schedule);
   const holidayName = getKoreanHolidayName(selectedDate);
+  const isHolidayOrWeekend = isWeekendOrHoliday(selectedDate);
   const resolvedGrant = resolved?.effectiveGrantId
     ? validation.summaryMap[resolved.effectiveGrantId]?.grant
     : undefined;
@@ -40,15 +123,193 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
     (w) => w.date === selectedDate || w.dates?.includes(selectedDate),
   );
 
-  // Eligible specific grants for linking
-  const linkableGrants = useMemo(() => {
-    return validation.summaries.filter((s) => {
-      const g = s.grant;
-      if (g.unusableShortWindow) return false;
-      if (g.kind === 'annual' || g.kind === 'job') return false;
-      return true;
+  const [focusedCategory, setFocusedCategory] = useState<EditorCategory | null>(() =>
+    isCurrentVisitOuting ? 'visit_outing' : entry?.category ?? null,
+  );
+  const [showAllGrants, setShowAllGrants] = useState(false);
+  const [showQuickAdd, setShowQuickAdd] = useState(false);
+  const [rewardAddMode, setRewardAddMode] = useState<'mileage' | 'custom'>('mileage');
+  const [milDate, setMilDate] = useState('');
+  const [milMemo, setMilMemo] = useState('');
+  const [cgTitle, setCgTitle] = useState('');
+  const [cgDays, setCgDays] = useState(1);
+  const [cgExpiry, setCgExpiry] = useState('');
+
+  // Reset editor focus only when navigating to a different date
+  const latestInitialFocusRef = useRef<EditorCategory | null>(null);
+  latestInitialFocusRef.current = isCurrentVisitOuting
+    ? 'visit_outing'
+    : entry?.category ?? null;
+
+  useEffect(() => {
+    setFocusedCategory(latestInitialFocusRef.current);
+    setShowAllGrants(false);
+    setShowQuickAdd(false);
+    setMilDate('');
+    setMilMemo('');
+    setCgTitle('');
+    setCgDays(1);
+    setCgExpiry('');
+  }, [selectedDate]);
+
+  // Build filtered & smart-sorted grant list
+  const { displayGrants, sectionTitle, canQuickAdd } = useMemo(() => {
+    const sortList = (list: GrantSummary[]) =>
+      [...list].sort((a, b) => {
+        const aLinked = entry?.grantId === a.grant.id ? 1 : 0;
+        const bLinked = entry?.grantId === b.grant.id ? 1 : 0;
+        if (aLinked !== bLinked) return bLinked - aLinked;
+
+        const aElig = isGrantEligibleForDate(a, selectedDate, enclosingBlock, aLinked === 1) ? 1 : 0;
+        const bElig = isGrantEligibleForDate(b, selectedDate, enclosingBlock, bLinked === 1) ? 1 : 0;
+        if (aElig !== bElig) return bElig - aElig;
+
+        const aHas = a.remainingDays > 0 ? 1 : 0;
+        const bHas = b.remainingDays > 0 ? 1 : 0;
+        if (aHas !== bHas) return bHas - aHas;
+
+        return (a.grant.expiresOn ?? '9999-12-31').localeCompare(
+          b.grant.expiresOn ?? '9999-12-31',
+        );
+      });
+
+    if (showAllGrants) {
+      const allLinkable = validation.summaries.filter(
+        (s) => !s.grant.unusableShortWindow && s.grant.kind !== 'annual' && s.grant.kind !== 'job',
+      );
+      return {
+        displayGrants: sortList(allLinkable),
+        sectionTitle: '전체 휴가 항목 목록',
+        canQuickAdd: false,
+      };
+    }
+
+    if (!focusedCategory) {
+      const eligibleNow = validation.summaries.filter(
+        (s) =>
+          !s.grant.unusableShortWindow &&
+          s.grant.kind !== 'annual' &&
+          s.grant.kind !== 'job' &&
+          isGrantEligibleForDate(s, selectedDate, enclosingBlock, entry?.grantId === s.grant.id),
+      );
+      return {
+        displayGrants: sortList(eligibleNow),
+        sectionTitle: '이 날짜에 사용 가능한 휴가',
+        canQuickAdd: false,
+      };
+    }
+
+    let filtered: GrantSummary[] = [];
+    if (focusedCategory === 'consolation') {
+      filtered = validation.summaries.filter(
+        (s) =>
+          s.grant.kind === 'crew' ||
+          (s.grant.kind === 'custom' && s.grant.category === 'consolation'),
+      );
+    } else if (focusedCategory === 'reward') {
+      filtered = validation.summaries.filter(
+        (s) =>
+          s.grant.kind === 'mileage' ||
+          (s.grant.kind === 'custom' && s.grant.category === 'reward'),
+      );
+    } else if (focusedCategory === 'performance') {
+      filtered = validation.summaries.filter(
+        (s) => s.grant.kind === 'performance' && !s.grant.unusableShortWindow,
+      );
+    } else if (focusedCategory === 'visit_outing') {
+      filtered = validation.summaries.filter(
+        (s) => s.grant.kind === 'visit_outing' && !s.grant.unusableShortWindow,
+      );
+    } else if (
+      focusedCategory === 'petition' ||
+      focusedCategory === 'official' ||
+      focusedCategory === 'job'
+    ) {
+      filtered = validation.summaries.filter(
+        (s) => s.grant.kind === 'custom' && s.grant.category === focusedCategory,
+      );
+    }
+
+    return {
+      displayGrants: sortList(filtered),
+      sectionTitle: FOCUSED_HEADER[focusedCategory],
+      canQuickAdd: QUICK_ADD_CATEGORIES.has(focusedCategory),
+    };
+  }, [enclosingBlock, entry?.grantId, focusedCategory, selectedDate, showAllGrants, validation.summaries]);
+
+  const poolSummary = useMemo(() => {
+    if (focusedCategory === 'annual_pfc') return validation.summaryMap['annual:pfc'];
+    if (focusedCategory === 'annual_cpl') return validation.summaryMap['annual:cpl'];
+    if (focusedCategory === 'annual_sgt') return validation.summaryMap['annual:sgt'];
+    if (focusedCategory === 'job') return validation.summaryMap['job:default'];
+    return undefined;
+  }, [focusedCategory, validation.summaryMap]);
+
+  const handleCategoryClick = (cat: EditorCategory) => {
+    setShowAllGrants(false);
+    setShowQuickAdd(false);
+
+    if (cat === 'outing' && isHolidayOrWeekend) {
+      showToast('일반 외출은 평일에만 사용할 수 있습니다. 면회외출 목록을 확인하세요.');
+      setFocusedCategory('visit_outing');
+      return;
+    }
+
+    setFocusedCategory(cat);
+
+    if (cat === 'visit_outing' || MULTI_GRANT_CATEGORIES.has(cat)) {
+      return;
+    }
+
+    setDayEntry(selectedDate, cat);
+  };
+
+  const handleQuickAddMileage = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!milDate) {
+      showToast('마일리지 변환일자를 선택해 주세요.');
+      return;
+    }
+    const newId = addMileage(milDate, milMemo);
+    if (!newId) return;
+    setDayEntry(selectedDate, 'reward', newId);
+    setMilDate('');
+    setMilMemo('');
+    setShowQuickAdd(false);
+    showToast(`${selectedDate}에 새 마일리지 포상을 연결했습니다.`);
+  };
+
+  const handleQuickAddCustom = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!focusedCategory || !QUICK_ADD_CATEGORIES.has(focusedCategory)) return;
+    if (!cgTitle.trim()) {
+      showToast('휴가 이름을 입력해 주세요.');
+      return;
+    }
+    const cat = focusedCategory as CustomGrantCategory;
+    const newId = addCustomGrant({
+      title: cgTitle,
+      category: cat,
+      totalDays: Math.max(1, Number(cgDays) || 1),
+      expiresOn: cgExpiry || undefined,
     });
-  }, [validation.summaries]);
+    setDayEntry(selectedDate, cat, newId);
+    setCgTitle('');
+    setCgDays(1);
+    setCgExpiry('');
+    setShowQuickAdd(false);
+  };
+
+  const inputClass =
+    'w-full max-w-full min-w-0 min-h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs text-slate-900 dark:text-slate-100';
+  const dateInputClass = `${inputClass} flex items-center appearance-none`;
+
+  const isAnnualOrOffOrOuting =
+    focusedCategory === 'annual_pfc' ||
+    focusedCategory === 'annual_cpl' ||
+    focusedCategory === 'annual_sgt' ||
+    focusedCategory === 'off' ||
+    focusedCategory === 'outing';
 
   return (
     <div className={compact ? 'space-y-3' : 'space-y-4'}>
@@ -154,117 +415,376 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
         </div>
       )}
 
-      {/* Category quick grid */}
+      {/* Category quick grid (12 buttons: 11 Predy + 면회외출) */}
       <div>
-        <span className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-300">종류 선택</span>
+        <span className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-300">
+          종류 선택 (선택 시 아래 해당 목록 표시)
+        </span>
         <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-3 gap-1.5">
-          {PREDY_CATEGORIES.map((cat: LeaveCategory) => {
-            const meta = CATEGORY_META[cat];
-            const isActive = entry?.category === cat && !(cat === 'outing' && isCurrentVisitOuting);
+          {EDITOR_CATEGORIES.map((cat) => {
+            const isVisit = cat === 'visit_outing';
+            const bgHex = isVisit ? VISIT_OUTING_META.hex : CATEGORY_META[cat].hex;
+            const fgHex = isVisit ? VISIT_OUTING_META.textHex : CATEGORY_META[cat].textHex;
+            const label = isVisit
+              ? VISIT_OUTING_META.label
+              : cat === 'outing'
+                ? '외출(평일)'
+                : CATEGORY_META[cat].label;
+            const isApplied = isVisit
+              ? isCurrentVisitOuting
+              : entry?.category === cat && !(cat === 'outing' && isCurrentVisitOuting);
+            const isFocused = focusedCategory === cat && !showAllGrants;
+
             return (
               <button
                 key={cat}
                 type="button"
-                onClick={() => {
-                  if (cat === 'outing' && isWeekendOrHoliday(selectedDate)) {
-                    showToast('일반 외출은 평일에만 사용할 수 있습니다. 주말·공휴일은 아래 면회외출로 연결하세요.');
-                    return;
-                  }
-                  setDayEntry(selectedDate, cat);
-                }}
+                aria-pressed={isFocused}
+                onClick={() => handleCategoryClick(cat)}
                 className={`min-h-10 min-w-0 truncate rounded-xl border px-1.5 text-xs font-bold transition-all active:scale-95 ${
-                  isActive
-                    ? 'border-slate-900 dark:border-white ring-2 ring-slate-900/25 dark:ring-white/40'
-                    : 'border-slate-200 dark:border-slate-700'
+                  isApplied
+                    ? 'border-slate-900 dark:border-white ring-2 ring-slate-900/30 dark:ring-white/50'
+                    : isFocused
+                      ? 'border-blue-600 dark:border-blue-400 ring-2 ring-blue-500/40'
+                      : 'border-slate-200 dark:border-slate-700'
                 }`}
-                style={{ backgroundColor: meta.hex, color: meta.textHex }}
+                style={{ backgroundColor: bgHex, color: fgHex }}
               >
-                {cat === 'outing' ? '외출(평일)' : meta.label}
+                {label}
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* Assign specific grant */}
-      <div>
-        <span className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-300">
-          특정 휴가 항목으로 연결 (성과제 3일·크루위로·면회외출·마일리지·기타)
-        </span>
-        <div className="flex flex-col gap-1.5 max-h-48 overflow-y-auto pr-1">
-          {linkableGrants.map((s) => {
-            const g = s.grant;
-            const dotHex = g.kind === 'visit_outing' ? VISIT_OUTING_META.hex : CATEGORY_META[g.category].hex;
-            const isLinkedHere = entry?.grantId === g.id;
-            return (
+      {/* Category-filtered grant list & quick-add */}
+      <div key={showAllGrants ? 'all' : focusedCategory ?? 'eligible'} className="space-y-2 animate-panel-in">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+            {sectionTitle}
+          </span>
+          <div className="flex items-center gap-1">
+            {canQuickAdd && (
               <button
-                key={g.id}
+                type="button"
+                onClick={() => setShowQuickAdd((prev) => !prev)}
+                className="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-lg bg-blue-600 px-2 text-[11px] font-bold text-white hover:bg-blue-700"
+              >
+                <Plus className="h-3 w-3 shrink-0" aria-hidden="true" />
+                {showQuickAdd ? '닫기' : '추가'}
+              </button>
+            )}
+            {(focusedCategory !== null || !showAllGrants) && (
+              <button
                 type="button"
                 onClick={() => {
-                  if (g.kind === 'performance') {
-                    paintPerformanceTriple(selectedDate, g.id);
-                    return;
+                  if (showAllGrants) {
+                    setShowAllGrants(false);
+                  } else {
+                    setShowAllGrants(true);
+                    setShowQuickAdd(false);
                   }
-                  if (g.kind === 'visit_outing') {
-                    if (!isWeekendOrHoliday(selectedDate)) {
-                      showToast('면회외출은 주말·공휴일에만 사용할 수 있습니다.');
-                      return;
-                    }
-                    if (
-                      (g.usableFrom && selectedDate < g.usableFrom) ||
-                      (g.expiresOn && selectedDate > g.expiresOn)
-                    ) {
-                      showToast(`${g.label} 사용 기간(${g.usableFrom} ~ ${g.expiresOn})을 벗어났습니다.`);
-                      return;
-                    }
-                    setDayEntry(selectedDate, 'outing', g.id);
-                    showToast(`${selectedDate} → ${g.label} 연결됨`);
-                    return;
-                  }
-                  setDayEntry(selectedDate, g.category, g.id);
-                  showToast(`${selectedDate} → ${g.label} 연결됨`);
                 }}
-                className={`flex min-h-10 items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-left text-xs transition-colors ${
-                  isLinkedHere
-                    ? 'border-blue-600 dark:border-blue-500 bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-200'
-                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/70 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
-                }`}
+                className="min-h-7 shrink-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
               >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span
-                      className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: dotHex }}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate font-bold">{g.label}</span>
-                    {g.isSixthStep && (
-                      <span className="rounded bg-purple-100 dark:bg-purple-950/80 px-1 py-0.5 text-[10px] font-bold text-purple-800 dark:text-purple-200">
-                        6호봉
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    {g.kind === 'crew'
-                      ? `${formatShortDate(g.requiresBlockStartOnOrAfter!)} 출영 ~ ${formatShortDate(g.expiresOn!)}`
-                      : g.kind === 'visit_outing'
-                        ? `${formatShortDate(g.usableFrom!)} ~ ${formatShortDate(g.expiresOn!)} · 주말·공휴일`
-                        : g.expiresOn
-                          ? `~ ${formatShortDate(g.expiresOn)}`
-                          : g.isSixthStep
-                            ? '다음 계급 첫 휴가까지'
-                            : '기한 없음'}
-                    {' · '}
-                    잔여 {s.remainingDays}/{g.totalDays}일
-                  </p>
-                </div>
-                <span className="shrink-0 whitespace-nowrap text-[11px] font-bold text-blue-700 dark:text-blue-400">
-                  {g.kind === 'performance' ? '3일 배치' : isLinkedHere ? '연결됨' : '연결'}
-                </span>
+                {showAllGrants ? '필터 복귀' : '전체 보기'}
               </button>
-            );
-          })}
+            )}
+          </div>
         </div>
+
+        {/* Inline quick-add form for reward/consolation/petition/official/job */}
+        {showQuickAdd && canQuickAdd && focusedCategory && (
+          <div className="overflow-hidden rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/30 p-3 space-y-2 animate-panel-in">
+            {focusedCategory === 'reward' && (
+              <div className="grid grid-cols-2 gap-1 rounded-lg bg-white dark:bg-slate-900 p-0.5 border border-slate-200 dark:border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setRewardAddMode('mileage')}
+                  className={`min-h-8 rounded-md text-[11px] font-bold ${
+                    rewardAddMode === 'mileage'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  마일리지 (1일)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRewardAddMode('custom')}
+                  className={`min-h-8 rounded-md text-[11px] font-bold ${
+                    rewardAddMode === 'custom'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  기타 포상
+                </button>
+              </div>
+            )}
+
+            {focusedCategory === 'reward' && rewardAddMode === 'mileage' ? (
+              <form onSubmit={handleQuickAddMileage} className="space-y-2">
+                <div className="min-w-0">
+                  <label htmlFor="ed-mil-date" className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-0.5">
+                    마일리지 변환일자
+                  </label>
+                  <input
+                    id="ed-mil-date"
+                    type="date"
+                    required
+                    value={milDate}
+                    onChange={(e) => setMilDate(e.target.value)}
+                    className={dateInputClass}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <label htmlFor="ed-mil-memo" className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-0.5">
+                    메모 (선택)
+                  </label>
+                  <input
+                    id="ed-mil-memo"
+                    type="text"
+                    value={milMemo}
+                    onChange={(e) => setMilMemo(e.target.value)}
+                    placeholder="예: 주말 대근"
+                    className={inputClass}
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="min-h-9 w-full rounded-lg bg-blue-600 text-xs font-bold text-white hover:bg-blue-700"
+                >
+                  마일리지 추가 및 이 날짜에 연결
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleQuickAddCustom} className="space-y-2">
+                <div className="grid grid-cols-[1fr_4.5rem] gap-2">
+                  <div className="min-w-0">
+                    <label htmlFor="ed-cg-title" className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-0.5">
+                      새 {QUICK_ADD_LABEL[focusedCategory]} 이름
+                    </label>
+                    <input
+                      id="ed-cg-title"
+                      type="text"
+                      required
+                      value={cgTitle}
+                      onChange={(e) => setCgTitle(e.target.value)}
+                      placeholder="예: 대대장 위로"
+                      className={inputClass}
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <label htmlFor="ed-cg-days" className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-0.5">
+                      일수
+                    </label>
+                    <input
+                      id="ed-cg-days"
+                      type="number"
+                      min={1}
+                      max={30}
+                      value={cgDays}
+                      onChange={(e) => setCgDays(Number(e.target.value))}
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+                <div className="min-w-0">
+                  <label htmlFor="ed-cg-exp" className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-0.5">
+                    만료 기한 (선택, 비우면 없음)
+                  </label>
+                  <input
+                    id="ed-cg-exp"
+                    type="date"
+                    value={cgExpiry}
+                    onChange={(e) => setCgExpiry(e.target.value)}
+                    className={dateInputClass}
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="min-h-9 w-full rounded-lg bg-blue-600 text-xs font-bold text-white hover:bg-blue-700"
+                >
+                  추가 및 이 날짜에 연결
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+
+        {/* Quota bar for rank annuals & default job leave */}
+        {!showAllGrants && poolSummary && (
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-slate-900 dark:text-slate-100">
+                {poolSummary.grant.label}
+              </span>
+              <span className="font-extrabold text-slate-800 dark:text-slate-200">
+                사용 {poolSummary.usedDays}/{poolSummary.grant.totalDays}일 (잔여 {poolSummary.remainingDays}일)
+              </span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+              <div
+                className="h-full rounded-full transition-all"
+                style={{
+                  width: `${poolSummary.grant.totalDays > 0 ? Math.min(100, (poolSummary.usedDays / poolSummary.grant.totalDays) * 100) : 0}%`,
+                  backgroundColor: CATEGORY_META[poolSummary.grant.category].hex,
+                }}
+              />
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              기간: {poolSummary.grant.usableFrom} ~ {poolSummary.grant.expiresOn}
+              {poolSummary.grant.kind === 'annual' ? ' · 진급 전 소진 필수 (이월 불가)' : ''}
+            </p>
+          </div>
+        )}
+
+        {/* Concise rule hint for outing/off/visit_outing */}
+        {!showAllGrants && focusedCategory === 'outing' && (
+          <p className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3 text-xs text-slate-600 dark:text-slate-300">
+            일반 외출은 평일에만 사용할 수 있으며 휴가 일수에서 차감되지 않습니다.
+          </p>
+        )}
+        {!showAllGrants && focusedCategory === 'off' && (
+          <p className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3 text-xs text-slate-600 dark:text-slate-300">
+            근무 OFF는 휴가 일수 및 연속 출타 블록에 포함되지 않습니다.
+          </p>
+        )}
+        {!showAllGrants && focusedCategory === 'visit_outing' && !isHolidayOrWeekend && (
+          <p className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 p-2.5 text-xs font-semibold text-amber-900 dark:text-amber-200">
+            선택한 날짜({selectedDate})는 평일입니다. 면회외출은 주말·공휴일에만 연결할 수 있습니다.
+          </p>
+        )}
+
+        {/* Filtered grant items */}
+        {(!isAnnualOrOffOrOuting || showAllGrants) && (
+          displayGrants.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-4 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2">
+              <p>
+                {focusedCategory === 'consolation'
+                  ? '등록된 위로 휴가가 없습니다. 설정에서 첫 크루 위로 시작 월을 입력하거나 위 + 추가 버튼을 눌러보세요.'
+                  : focusedCategory === 'reward'
+                    ? '등록된 포상·마일리지 휴가가 없습니다. 위 + 추가 버튼으로 바로 기록할 수 있습니다.'
+                    : focusedCategory === 'visit_outing'
+                      ? '등록된 면회외출이 없습니다. 설정에서 첫 면회외출 시작 월을 입력해 주세요.'
+                      : !focusedCategory && !showAllGrants
+                        ? '이 날짜에 바로 쓸 수 있는 항목이 없습니다.'
+                        : '표시할 세부 항목이 없습니다.'}
+              </p>
+              {canQuickAdd && !showQuickAdd && (
+                <button
+                  type="button"
+                  onClick={() => setShowQuickAdd(true)}
+                  className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-blue-600 px-3 text-xs font-bold text-white hover:bg-blue-700"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  새 {QUICK_ADD_LABEL[focusedCategory!]} 추가하기
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1.5 max-h-60 overflow-y-auto pr-1">
+              {displayGrants.map((s) => {
+                const g = s.grant;
+                const dotHex =
+                  g.kind === 'visit_outing' ? VISIT_OUTING_META.hex : CATEGORY_META[g.category].hex;
+                const isLinkedHere = entry?.grantId === g.id;
+                const eligible = isGrantEligibleForDate(s, selectedDate, enclosingBlock, isLinkedHere);
+                const exhausted = s.remainingDays === 0 && !isLinkedHere;
+
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => {
+                      if (g.kind === 'performance') {
+                        paintPerformanceTriple(selectedDate, g.id);
+                        return;
+                      }
+                      if (g.kind === 'visit_outing') {
+                        if (!isHolidayOrWeekend) {
+                          showToast('면회외출은 주말·공휴일에만 사용할 수 있습니다.');
+                          return;
+                        }
+                        if (
+                          (g.usableFrom && selectedDate < g.usableFrom) ||
+                          (g.expiresOn && selectedDate > g.expiresOn)
+                        ) {
+                          showToast(`${g.label} 사용 기간(${g.usableFrom} ~ ${g.expiresOn})을 벗어났습니다.`);
+                          return;
+                        }
+                        setDayEntry(selectedDate, 'outing', g.id);
+                        showToast(`${selectedDate} → ${g.label} 연결됨`);
+                        return;
+                      }
+                      setDayEntry(selectedDate, g.category, g.id);
+                      showToast(`${selectedDate} → ${g.label} 연결됨`);
+                    }}
+                    className={`flex min-h-10 items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-left text-xs transition-all active:scale-[0.99] ${
+                      isLinkedHere
+                        ? 'border-blue-600 dark:border-blue-500 bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-200'
+                        : exhausted
+                          ? 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 opacity-65'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/70 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: dotHex }}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate font-bold">{g.label}</span>
+                        {g.isSixthStep && (
+                          <span className="rounded bg-purple-100 dark:bg-purple-950/80 px-1 py-0.5 text-[10px] font-bold text-purple-800 dark:text-purple-200">
+                            6호봉
+                          </span>
+                        )}
+                        {eligible && !isLinkedHere && (
+                          <span className="rounded bg-emerald-50 dark:bg-emerald-950/70 px-1 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                            가능
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        {g.kind === 'crew'
+                          ? `${formatShortDate(g.requiresBlockStartOnOrAfter!)} 출영 ~ ${formatShortDate(g.expiresOn!)}`
+                          : g.kind === 'visit_outing'
+                            ? `${formatShortDate(g.usableFrom!)} ~ ${formatShortDate(g.expiresOn!)} · 주말·공휴일`
+                            : g.expiresOn
+                              ? `~ ${formatShortDate(g.expiresOn)}`
+                              : g.isSixthStep
+                                ? '다음 계급 첫 휴가까지'
+                                : '기한 없음'}
+                        {' · '}
+                        잔여 {s.remainingDays}/{g.totalDays}일
+                      </p>
+                    </div>
+                    <span className="shrink-0 whitespace-nowrap text-[11px] font-bold text-blue-700 dark:text-blue-400">
+                      {g.kind === 'performance' ? '3일 배치' : isLinkedHere ? '연결됨' : '연결'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )
+        )}
+
+        {/* Escape hatch for unlinked consolation / reward placement */}
+        {!showAllGrants && (focusedCategory === 'consolation' || focusedCategory === 'reward') && (
+          <button
+            type="button"
+            onClick={() => {
+              setDayEntry(selectedDate, focusedCategory);
+              showToast(`${selectedDate} · ${CATEGORY_META[focusedCategory].label} (미연결)`);
+            }}
+            className="w-full min-h-8 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800"
+          >
+            항목 연결 없이 바로 배치
+          </button>
+        )}
       </div>
     </div>
   );

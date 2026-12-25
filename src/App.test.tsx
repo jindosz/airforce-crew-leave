@@ -211,4 +211,41 @@ describe('AirForce Crew Leave App integration', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /^2026-07-15/ })[0]);
     expect(await screen.findByRole('status')).toHaveTextContent(/2026-07-15 · OFF/);
   });
+
+  it('filters DayEditor grant list by selected category and supports inline quick-add + link', async () => {
+    renderApp();
+    fireEvent.click(await screen.findByRole('button', { name: /바로 시작하기/ }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /공군 크루제 휴가 계획/ })).not.toBeInTheDocument();
+    });
+
+    // Jump to 2026년 7월 and select ordinary Thursday 2026-07-16
+    fireEvent.click(screen.getAllByRole('button', { name: '7월' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /^2026-07-16/ })[0]);
+
+    // Click 위로 휴가 -> shows 위로 휴가 목록 (crew grants shown, performance hidden)
+    fireEvent.click(screen.getByRole('button', { name: '위로 휴가' }));
+    expect(await screen.findByText('위로 휴가 목록 (크루위로 · 기타)')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /6월 크루위로.*7\/1 출영 ~ 8\/31.*연결/ }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /성과제 1차.*3일 배치/ })).not.toBeInTheDocument();
+
+    // Open inline quick-add, create "대대장 위로" (2일), verify it is added and linked to 2026-07-16
+    fireEvent.click(screen.getByRole('button', { name: '추가' }));
+    fireEvent.change(screen.getByLabelText(/새 위로 휴가 이름/), { target: { value: '대대장 위로' } });
+    fireEvent.change(screen.getByLabelText('일수'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: '추가 및 이 날짜에 연결' }));
+    expect(await screen.findByRole('button', { name: /대대장 위로.*연결됨/ })).toBeInTheDocument();
+
+    // Click 면회외출 on weekday -> shows weekday guidance
+    fireEvent.click(screen.getByRole('button', { name: '면회외출' }));
+    expect(await screen.findByText('면회외출 목록 (주말·공휴일)')).toBeInTheDocument();
+    expect(screen.getByText(/면회외출은 주말·공휴일에만 연결할 수 있습니다/)).toBeInTheDocument();
+
+    // Click 포상 휴가 -> shows 포상 휴가 목록 with mileage/custom quick-add toggle
+    fireEvent.click(screen.getByRole('button', { name: '포상 휴가' }));
+    expect(await screen.findByText('포상 휴가 목록 (마일리지 · 기타)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '추가' }));
+    expect(screen.getByRole('button', { name: '마일리지 (1일)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '기타 포상' })).toBeInTheDocument();
+  });
 });
