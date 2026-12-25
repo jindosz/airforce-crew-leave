@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Check, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { findOccupiedDatesInRange, recommendAllocationsForRange } from '../domain/allocate';
 import { addDays, formatShortDate } from '../domain/date';
@@ -10,6 +10,7 @@ import type {
   ISODate,
   LeaveBlock,
   LeaveCategory,
+  ServiceSchedule,
 } from '../domain/types';
 import { CATEGORY_META, PREDY_CATEGORIES, VISIT_OUTING_META } from '../predy/palette';
 import { usePlannerStore } from '../state/usePlannerStore';
@@ -60,6 +61,8 @@ function isGrantEligibleForDate(
   s: GrantSummary,
   selectedDate: ISODate,
   enclosingBlock: LeaveBlock | undefined,
+  absenceBlocks: LeaveBlock[],
+  schedule: ServiceSchedule,
   isLinkedHere: boolean,
 ): boolean {
   const g = s.grant;
@@ -72,7 +75,14 @@ function isGrantEligibleForDate(
   }
   if (s.remainingDays <= 0) return false;
   if (g.kind === 'crew') {
-    const effectiveStart = enclosingBlock ? enclosingBlock.startDate : selectedDate;
+    const prevBlock = !enclosingBlock
+      ? absenceBlocks.find((b) => b.endDate === addDays(selectedDate, -1))
+      : undefined;
+    const effectiveStart = enclosingBlock
+      ? enclosingBlock.startDate
+      : prevBlock
+        ? prevBlock.startDate
+        : selectedDate;
     const startOk = !g.requiresBlockStartOnOrAfter || effectiveStart >= g.requiresBlockStartOnOrAfter;
     const endOk = !g.expiresOn || selectedDate <= g.expiresOn;
     return startOk && endOk;
@@ -82,6 +92,32 @@ function isGrantEligibleForDate(
     const startOk = !g.usableFrom || selectedDate >= g.usableFrom;
     const endOk = !g.expiresOn || selectedDate <= g.expiresOn;
     return startOk && endOk;
+  }
+  if (g.kind === 'mileage' && g.isSixthStep) {
+    if (g.usableFrom && selectedDate < g.usableFrom) return false;
+    if (selectedDate > schedule.dischargeDate) return false;
+    const nextRankStart =
+      g.rank === 'pfc' ? schedule.cplDate : g.rank === 'cpl' ? schedule.sgtDate : null;
+    if (!nextRankStart) return true;
+    const rankEnd = addDays(nextRankStart, -1);
+    if (selectedDate <= rankEnd) return true;
+    const straddlingBlock = absenceBlocks.find(
+      (b) => b.startDate < nextRankStart && b.endDate >= nextRankStart,
+    );
+    if (
+      straddlingBlock &&
+      selectedDate >= straddlingBlock.startDate &&
+      selectedDate <= addDays(straddlingBlock.endDate, 1)
+    ) {
+      return true;
+    }
+    if (s.nextRankFirstBlock) {
+      return (
+        selectedDate >= addDays(s.nextRankFirstBlock.startDate, -1) &&
+        selectedDate <= addDays(s.nextRankFirstBlock.endDate, 1)
+      );
+    }
+    return true;
   }
   const startOk = !g.usableFrom || selectedDate >= g.usableFrom;
   const endOk = !g.expiresOn || selectedDate <= g.expiresOn;
@@ -123,6 +159,7 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
     (w) => w.date === selectedDate || w.dates?.includes(selectedDate),
   );
 
+  const uid = useId();
   const [focusedCategory, setFocusedCategory] = useState<EditorCategory | null>(() =>
     isCurrentVisitOuting ? 'visit_outing' : entry?.category ?? null,
   );
@@ -160,8 +197,26 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
         const bLinked = entry?.grantId === b.grant.id ? 1 : 0;
         if (aLinked !== bLinked) return bLinked - aLinked;
 
-        const aElig = isGrantEligibleForDate(a, selectedDate, enclosingBlock, aLinked === 1) ? 1 : 0;
-        const bElig = isGrantEligibleForDate(b, selectedDate, enclosingBlock, bLinked === 1) ? 1 : 0;
+        const aElig = isGrantEligibleForDate(
+          a,
+          selectedDate,
+          enclosingBlock,
+          validation.absenceBlocks,
+          validation.schedule,
+          aLinked === 1,
+        )
+          ? 1
+          : 0;
+        const bElig = isGrantEligibleForDate(
+          b,
+          selectedDate,
+          enclosingBlock,
+          validation.absenceBlocks,
+          validation.schedule,
+          bLinked === 1,
+        )
+          ? 1
+          : 0;
         if (aElig !== bElig) return bElig - aElig;
 
         const aHas = a.remainingDays > 0 ? 1 : 0;
@@ -190,7 +245,14 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
           !s.grant.unusableShortWindow &&
           s.grant.kind !== 'annual' &&
           s.grant.kind !== 'job' &&
-          isGrantEligibleForDate(s, selectedDate, enclosingBlock, entry?.grantId === s.grant.id),
+          isGrantEligibleForDate(
+            s,
+            selectedDate,
+            enclosingBlock,
+            validation.absenceBlocks,
+            validation.schedule,
+            entry?.grantId === s.grant.id,
+          ),
       );
       return {
         displayGrants: sortList(eligibleNow),
@@ -235,7 +297,16 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
       sectionTitle: FOCUSED_HEADER[focusedCategory],
       canQuickAdd: QUICK_ADD_CATEGORIES.has(focusedCategory),
     };
-  }, [enclosingBlock, entry?.grantId, focusedCategory, selectedDate, showAllGrants, validation.summaries]);
+  }, [
+    enclosingBlock,
+    entry?.grantId,
+    focusedCategory,
+    selectedDate,
+    showAllGrants,
+    validation.absenceBlocks,
+    validation.schedule,
+    validation.summaries,
+  ]);
 
   const poolSummary = useMemo(() => {
     if (focusedCategory === 'annual_pfc') return validation.summaryMap['annual:pfc'];
@@ -248,6 +319,13 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
   const handleCategoryClick = (cat: EditorCategory) => {
     setShowAllGrants(false);
     setShowQuickAdd(false);
+    if (cat !== focusedCategory) {
+      setMilDate('');
+      setMilMemo('');
+      setCgTitle('');
+      setCgDays(1);
+      setCgExpiry('');
+    }
 
     if (cat === 'outing' && isHolidayOrWeekend) {
       showToast('일반 외출은 평일에만 사용할 수 있습니다. 면회외출 목록을 확인하세요.');
@@ -258,6 +336,13 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
     setFocusedCategory(cat);
 
     if (cat === 'visit_outing' || MULTI_GRANT_CATEGORIES.has(cat)) {
+      return;
+    }
+
+    // Never silently drop an existing grantId/note when re-clicking the active category
+    const isAlreadySameCategory =
+      entry?.category === cat && !(cat === 'outing' && isCurrentVisitOuting);
+    if (isAlreadySameCategory) {
       return;
     }
 
@@ -458,7 +543,7 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
       </div>
 
       {/* Category-filtered grant list & quick-add */}
-      <div key={showAllGrants ? 'all' : focusedCategory ?? 'eligible'} className="space-y-2 animate-panel-in">
+      <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
             {sectionTitle}
@@ -467,6 +552,7 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
             {canQuickAdd && (
               <button
                 type="button"
+                aria-expanded={showQuickAdd}
                 onClick={() => setShowQuickAdd((prev) => !prev)}
                 className="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-lg bg-blue-600 px-2 text-[11px] font-bold text-white hover:bg-blue-700"
               >
@@ -474,25 +560,24 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
                 {showQuickAdd ? '닫기' : '추가'}
               </button>
             )}
-            {(focusedCategory !== null || !showAllGrants) && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (showAllGrants) {
-                    setShowAllGrants(false);
-                  } else {
-                    setShowAllGrants(true);
-                    setShowQuickAdd(false);
-                  }
-                }}
-                className="min-h-7 shrink-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
-              >
-                {showAllGrants ? '필터 복귀' : '전체 보기'}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (showAllGrants) {
+                  setShowAllGrants(false);
+                } else {
+                  setShowAllGrants(true);
+                  setShowQuickAdd(false);
+                }
+              }}
+              className="min-h-7 shrink-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+            >
+              {showAllGrants ? '필터 복귀' : '전체 보기'}
+            </button>
           </div>
         </div>
 
+        <div key={showAllGrants ? 'all' : focusedCategory ?? 'eligible'} className="space-y-2 animate-panel-in">
         {/* Inline quick-add form for reward/consolation/petition/official/job */}
         {showQuickAdd && canQuickAdd && focusedCategory && (
           <div className="overflow-hidden rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/30 p-3 space-y-2 animate-panel-in">
@@ -500,6 +585,7 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
               <div className="grid grid-cols-2 gap-1 rounded-lg bg-white dark:bg-slate-900 p-0.5 border border-slate-200 dark:border-slate-700">
                 <button
                   type="button"
+                  aria-pressed={rewardAddMode === 'mileage'}
                   onClick={() => setRewardAddMode('mileage')}
                   className={`min-h-8 rounded-md text-[11px] font-bold ${
                     rewardAddMode === 'mileage'
@@ -511,6 +597,7 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
                 </button>
                 <button
                   type="button"
+                  aria-pressed={rewardAddMode === 'custom'}
                   onClick={() => setRewardAddMode('custom')}
                   className={`min-h-8 rounded-md text-[11px] font-bold ${
                     rewardAddMode === 'custom'
@@ -526,11 +613,11 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
             {focusedCategory === 'reward' && rewardAddMode === 'mileage' ? (
               <form onSubmit={handleQuickAddMileage} className="space-y-2">
                 <div className="min-w-0">
-                  <label htmlFor="ed-mil-date" className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-0.5">
+                  <label htmlFor={`${uid}-mil-date`} className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-0.5">
                     마일리지 변환일자
                   </label>
                   <input
-                    id="ed-mil-date"
+                    id={`${uid}-mil-date`}
                     type="date"
                     required
                     value={milDate}
@@ -539,11 +626,11 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
                   />
                 </div>
                 <div className="min-w-0">
-                  <label htmlFor="ed-mil-memo" className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-0.5">
+                  <label htmlFor={`${uid}-mil-memo`} className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-0.5">
                     메모 (선택)
                   </label>
                   <input
-                    id="ed-mil-memo"
+                    id={`${uid}-mil-memo`}
                     type="text"
                     value={milMemo}
                     onChange={(e) => setMilMemo(e.target.value)}
@@ -562,11 +649,11 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
               <form onSubmit={handleQuickAddCustom} className="space-y-2">
                 <div className="grid grid-cols-[1fr_4.5rem] gap-2">
                   <div className="min-w-0">
-                    <label htmlFor="ed-cg-title" className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-0.5">
+                    <label htmlFor={`${uid}-cg-title`} className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-0.5">
                       새 {QUICK_ADD_LABEL[focusedCategory]} 이름
                     </label>
                     <input
-                      id="ed-cg-title"
+                      id={`${uid}-cg-title`}
                       type="text"
                       required
                       value={cgTitle}
@@ -576,11 +663,11 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
                     />
                   </div>
                   <div className="min-w-0">
-                    <label htmlFor="ed-cg-days" className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-0.5">
+                    <label htmlFor={`${uid}-cg-days`} className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-0.5">
                       일수
                     </label>
                     <input
-                      id="ed-cg-days"
+                      id={`${uid}-cg-days`}
                       type="number"
                       min={1}
                       max={30}
@@ -591,11 +678,11 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
                   </div>
                 </div>
                 <div className="min-w-0">
-                  <label htmlFor="ed-cg-exp" className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-0.5">
+                  <label htmlFor={`${uid}-cg-exp`} className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-0.5">
                     만료 기한 (선택, 비우면 없음)
                   </label>
                   <input
-                    id="ed-cg-exp"
+                    id={`${uid}-cg-exp`}
                     type="date"
                     value={cgExpiry}
                     onChange={(e) => setCgExpiry(e.target.value)}
@@ -690,7 +777,14 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
                 const dotHex =
                   g.kind === 'visit_outing' ? VISIT_OUTING_META.hex : CATEGORY_META[g.category].hex;
                 const isLinkedHere = entry?.grantId === g.id;
-                const eligible = isGrantEligibleForDate(s, selectedDate, enclosingBlock, isLinkedHere);
+                const eligible = isGrantEligibleForDate(
+                  s,
+                  selectedDate,
+                  enclosingBlock,
+                  validation.absenceBlocks,
+                  validation.schedule,
+                  isLinkedHere,
+                );
                 const exhausted = s.remainingDays === 0 && !isLinkedHere;
 
                 return (
@@ -785,6 +879,7 @@ export function DayEditorContent({ onClose, compact }: DayEditorProps) {
             항목 연결 없이 바로 배치
           </button>
         )}
+        </div>
       </div>
     </div>
   );

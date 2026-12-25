@@ -247,5 +247,29 @@ describe('AirForce Crew Leave App integration', () => {
     fireEvent.click(screen.getByRole('button', { name: '추가' }));
     expect(screen.getByRole('button', { name: '마일리지 (1일)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '기타 포상' })).toBeInTheDocument();
+
+    // Regression: re-clicking 청원 휴가 after switching to 전체 보기 preserves existing custom grant link
+    fireEvent.click(screen.getByRole('button', { name: '청원 휴가' }));
+    fireEvent.click(screen.getByRole('button', { name: '추가' }));
+    fireEvent.change(screen.getByLabelText(/새 청원 휴가 이름/), { target: { value: '개인 청원' } });
+    fireEvent.click(screen.getByRole('button', { name: '추가 및 이 날짜에 연결' }));
+    expect(await screen.findByRole('button', { name: /개인 청원.*연결됨/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '전체 보기' }));
+    fireEvent.click(screen.getByRole('button', { name: '청원 휴가' }));
+    expect(screen.getByRole('button', { name: /개인 청원.*연결됨/ })).toBeInTheDocument();
+
+    // Regression: leave on 2026-06-29..06-30 makes 2026-07-01 ineligible for 6월 크루위로 (block start < 7/1)
+    fireEvent.click(screen.getAllByRole('button', { name: '6월' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /^2026-06-29/ })[0]);
+    const officialEditorBtn = () =>
+      screen.getAllByRole('button', { name: '공가' }).find((el) => el.hasAttribute('aria-pressed'))!;
+    fireEvent.click(officialEditorBtn());
+    fireEvent.click(screen.getAllByRole('button', { name: /^2026-06-30/ })[0]);
+    fireEvent.click(officialEditorBtn());
+    fireEvent.click(screen.getAllByRole('button', { name: '7월' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /^2026-07-01/ })[0]);
+    fireEvent.click(screen.getByRole('button', { name: '위로 휴가' }));
+    const juneCrewButtons = screen.getAllByRole('button', { name: /6월 크루위로.*7\/1 출영 ~ 8\/31/ });
+    expect(juneCrewButtons[0].textContent).not.toContain('가능');
   });
 });
